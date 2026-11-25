@@ -5,7 +5,7 @@
 Each operation documents **Stage** (① Input = source-writable / ② Internal = created only by ebpf-expand-regions), **Meaning**, **Constraints**, **Lowering**, **Evidence** (feature IDs in [release_scope](../release_scope.md)), and **Unsupported**.
 See also [types](ebpf_types.md).
 
-- ① Input operations (278): `ebpf.arena.alloc` `ebpf.arena.base` `ebpf.arena.check` `ebpf.arena.free` `ebpf.arena.load` `ebpf.arena.store` `ebpf.bloom.peek` `ebpf.break` `ebpf.byteorder.from_be` `ebpf.byteorder.to_be` `ebpf.call` `ebpf.cgroup.retval` `ebpf.cgroup.set_retval` `ebpf.clone_redirect` `ebpf.continue` `ebpf.core.enum_value` `ebpf.core.field_exists` `ebpf.core.type_exists` `ebpf.cpu.id` `ebpf.csum.diff` `ebpf.csum.update` `ebpf.ctx.arg` `ebpf.ctx.field` `ebpf.ctx.field.store` `ebpf.ctx.func_arg` `ebpf.ctx.func_arg_cnt` `ebpf.ctx.func_ip` `ebpf.ctx.func_ret` `ebpf.ctx.load` `ebpf.ctx.retval` `ebpf.ctx.stack` `ebpf.devmap.lookup` `ebpf.dynptr.read` `ebpf.dynptr.write` `ebpf.elem.load` `ebpf.elem.store` `ebpf.ext.arg` `ebpf.fib.lookup` `ebpf.flow_keys.load` `ebpf.flow_keys.store` `ebpf.func` `ebpf.global.atomic_add` `ebpf.global.atomic_or` `ebpf.global.cmpxchg` `ebpf.global.kptr_load_rcu` `ebpf.global.kptr_xchg` `ebpf.global.load` `ebpf.global.ref` `ebpf.global.store` `ebpf.if` `ebpf.if.yield` `ebpf.iter.num` `ebpf.iter.scx_dsq` `ebpf.iter.yield` `ebpf.jiffies64` `ebpf.kaddr.container_of` `ebpf.kaddr.eq` `ebpf.kaddr.nonnull` `ebpf.kaddr.read` `ebpf.kaddr.strncmp` `ebpf.kconfig.load` `ebpf.kernel.d_path` `ebpf.kernel.read_scalar` `ebpf.kernel.read_str` `ebpf.kernel.read_str_buf` `ebpf.kfield.copy` `ebpf.kfield.load` `ebpf.kfield.ptr` `ebpf.kfield.store` `ebpf.kfield.strncmp` `ebpf.kfunc.call` `ebpf.kprobe.arg` `ebpf.kptr.addr` `ebpf.kptr.check` `ebpf.kptr.load_rcu` `ebpf.kptr.xchg` `ebpf.kref.check` `ebpf.ksym.exists` `ebpf.ksym.per_cpu_load` `ebpf.ksyscall.arg` `ebpf.ktime.boot_ns` `ebpf.ktime.coarse_ns` `ebpf.ktime.ns` `ebpf.ktime.tai_ns` `ebpf.l3_csum_replace` `ebpf.l4_csum_replace` `ebpf.lirc.sample` `ebpf.loop` `ebpf.loop.yield` `ebpf.lwt.seg6_action` `ebpf.lwt.seg6_adjust_srh` `ebpf.lwt.seg6_store_bytes` `ebpf.map.atomic_add` `ebpf.map.delete` `ebpf.map.for_each` `ebpf.map.for_each.yield` `ebpf.map.inner` `ebpf.map.lookup` `ebpf.map.lookup_percpu` `ebpf.map.peek` `ebpf.map.pop` `ebpf.map.push` `ebpf.map.try_delete` `ebpf.map.try_update` `ebpf.map.update` `ebpf.msg.apply_bytes` `ebpf.msg.cork_bytes` `ebpf.msg.pop_data` `ebpf.msg.pull_data` `ebpf.msg.redirect` `ebpf.numa.node_id` `ebpf.packet.check` `ebpf.packet.load` `ebpf.packet.store` `ebpf.packet.window_load` `ebpf.perf.output` `ebpf.probe.retval` `ebpf.probe.target_arg` `ebpf.probe.target_index` `ebpf.program` `ebpf.random.u32` `ebpf.rcu.region` `ebpf.record.field` `ebpf.record.make` `ebpf.redirect` `ebpf.redirect_map` `ebpf.ref.atomic_add` `ebpf.ref.check` `ebpf.ref.field.addr` `ebpf.ref.field.atomic_add` `ebpf.ref.field.atomic_or` `ebpf.ref.field.cmpxchg` `ebpf.ref.field.load` `ebpf.ref.field.store` `ebpf.ref.index` `ebpf.ref.load` `ebpf.ref.store` `ebpf.return` `ebpf.ringbuf.discard` `ebpf.ringbuf.discard_dynptr` `ebpf.ringbuf.if_reserved` `ebpf.ringbuf.output` `ebpf.ringbuf.reserve` `ebpf.ringbuf.reserve_dynptr` `ebpf.ringbuf.store_field` `ebpf.ringbuf.store_record` `ebpf.ringbuf.submit` `ebpf.ringbuf.submit_dynptr` `ebpf.scx.const` `ebpf.scx.cpu_curr` `ebpf.scx.cpuperf_cap` `ebpf.scx.cpuperf_set` `ebpf.scx.create_dsq` `ebpf.scx.dsq_insert` `ebpf.scx.dsq_insert_vtime` `ebpf.scx.dsq_move_to_local` `ebpf.scx.dsq_nr_queued` `ebpf.scx.dsq_peek` `ebpf.scx.dsq_reenq` `ebpf.scx.dump` `ebpf.scx.error` `ebpf.scx.exit` `ebpf.scx.exit_info` `ebpf.scx.kick_cpu` `ebpf.scx.now` `ebpf.scx.pick_idle_cpu` `ebpf.scx.select_cpu_dfl` `ebpf.scx.task_cpu` `ebpf.scx.task_set_dsq_vtime` `ebpf.scx.task_set_slice` `ebpf.seq.write` `ebpf.session.cookie.load` `ebpf.session.cookie.store` `ebpf.session.is_return` `ebpf.sk.assign` `ebpf.sk.redirect` `ebpf.sk.redirect.request` `ebpf.sk.reuseport_cookie` `ebpf.sk.select_reuseport` `ebpf.skb.adjust_room` `ebpf.skb.ancestor_cgroup_id` `ebpf.skb.cgroup_classid` `ebpf.skb.cgroup_id` `ebpf.skb.change_head` `ebpf.skb.change_proto` `ebpf.skb.change_tail` `ebpf.skb.change_type` `ebpf.skb.check_mtu` `ebpf.skb.csum_level` `ebpf.skb.ecn_set_ce` `ebpf.skb.get_tunnel_key` `ebpf.skb.hash_recalc` `ebpf.skb.load_bytes` `ebpf.skb.load_bytes_relative` `ebpf.skb.netns_cookie` `ebpf.skb.pull_data` `ebpf.skb.set_hash` `ebpf.skb.set_hash_invalid` `ebpf.skb.set_tunnel_key` `ebpf.skb.socket_uid` `ebpf.skb.store_bytes` `ebpf.skb.under_cgroup` `ebpf.skb.vlan_pop` `ebpf.skb.vlan_push` `ebpf.sock.lookup_tcp` `ebpf.sock.lookup_udp` `ebpf.sock.map_lookup` `ebpf.sock.map_update` `ebpf.sock.ref_check` `ebpf.sock.release` `ebpf.sock.skc_lookup_tcp` `ebpf.sock_addr.getsockopt` `ebpf.sock_addr.set_sun_path` `ebpf.sock_addr.setsockopt` `ebpf.sock_ops.cb_flags_set` `ebpf.sock_ops.getsockopt` `ebpf.sock_ops.setsockopt` `ebpf.sock_ops.setsockopt_name` `ebpf.spin.region` `ebpf.stack.kernel_id` `ebpf.stack.user_id` `ebpf.storage.delete` `ebpf.storage.get` `ebpf.str.snprintf` `ebpf.str_buf.literal` `ebpf.sys.bpf` `ebpf.sys.close` `ebpf.sysctl.set_new_value` `ebpf.tail_call` `ebpf.task.ancestor_cgroup_id` `ebpf.task.cgroup_id` `ebpf.task.comm` `ebpf.task.current_btf` `ebpf.task.current_raw` `ebpf.task.find_vma` `ebpf.task.find_vma.yield` `ebpf.task.ns_pid_tgid` `ebpf.task.pid_tgid` `ebpf.task.pt_regs` `ebpf.task.send_signal` `ebpf.task.send_signal_thread` `ebpf.task.uid_gid` `ebpf.task.under_cgroup` `ebpf.timer.callback` `ebpf.timer.cancel` `ebpf.timer.done` `ebpf.timer.init` `ebpf.timer.set_callback` `ebpf.timer.start` `ebpf.tp.buffer.load` `ebpf.tp.buffer.store` `ebpf.tp.field` `ebpf.tp.field.copy` `ebpf.trace.printk` `ebpf.uprobe.arg` `ebpf.usdt.arg` `ebpf.user.addr` `ebpf.user.copy` `ebpf.user.copy_task` `ebpf.user.read` `ebpf.user.read_str` `ebpf.user.str_at` `ebpf.user_ringbuf.callback` `ebpf.user_ringbuf.done` `ebpf.user_ringbuf.drain` `ebpf.verdict` `ebpf.verdict.if` `ebpf.xdp.adjust_head` `ebpf.xdp.adjust_meta` `ebpf.xdp.adjust_tail` `ebpf.xdp.buff_len` `ebpf.xdp.load_bytes` `ebpf.xdp.meta_check` `ebpf.xdp.meta_load` `ebpf.xdp.meta_store` `ebpf.xdp.store_bytes` `ebpf.xsk.lookup` `ebpf.yield`
+- ① Input operations (306): `ebpf.arena.alloc` `ebpf.arena.base` `ebpf.arena.check` `ebpf.arena.free` `ebpf.arena.load` `ebpf.arena.store` `ebpf.bloom.peek` `ebpf.break` `ebpf.byteorder.from_be` `ebpf.byteorder.to_be` `ebpf.call` `ebpf.cgroup.retval` `ebpf.cgroup.set_retval` `ebpf.cgroup_storage.get` `ebpf.clone_redirect` `ebpf.continue` `ebpf.core.enum_value` `ebpf.core.field_exists` `ebpf.core.type_exists` `ebpf.cpu.id` `ebpf.csum.diff` `ebpf.csum.update` `ebpf.ctx.arg` `ebpf.ctx.field` `ebpf.ctx.field.store` `ebpf.ctx.func_arg` `ebpf.ctx.func_arg_cnt` `ebpf.ctx.func_ip` `ebpf.ctx.func_ret` `ebpf.ctx.load` `ebpf.ctx.retval` `ebpf.ctx.stack` `ebpf.devmap.lookup` `ebpf.dynptr.read` `ebpf.dynptr.write` `ebpf.elem.load` `ebpf.elem.store` `ebpf.ext.arg` `ebpf.fib.lookup` `ebpf.flow_keys.load` `ebpf.flow_keys.store` `ebpf.func` `ebpf.global.atomic_add` `ebpf.global.atomic_or` `ebpf.global.cmpxchg` `ebpf.global.kptr_load_rcu` `ebpf.global.kptr_xchg` `ebpf.global.load` `ebpf.global.ref` `ebpf.global.store` `ebpf.if` `ebpf.if.yield` `ebpf.iter.num` `ebpf.iter.scx_dsq` `ebpf.iter.yield` `ebpf.jiffies64` `ebpf.kaddr.container_of` `ebpf.kaddr.eq` `ebpf.kaddr.nonnull` `ebpf.kaddr.read` `ebpf.kaddr.strncmp` `ebpf.kconfig.load` `ebpf.kernel.d_path` `ebpf.kernel.read_scalar` `ebpf.kernel.read_str` `ebpf.kernel.read_str_buf` `ebpf.kfield.copy` `ebpf.kfield.load` `ebpf.kfield.ptr` `ebpf.kfield.store` `ebpf.kfield.strncmp` `ebpf.kfunc.call` `ebpf.kprobe.arg` `ebpf.kptr.addr` `ebpf.kptr.check` `ebpf.kptr.load_rcu` `ebpf.kptr.xchg` `ebpf.kref.check` `ebpf.ksym.exists` `ebpf.ksym.per_cpu_load` `ebpf.ksyscall.arg` `ebpf.ktime.boot_ns` `ebpf.ktime.coarse_ns` `ebpf.ktime.ns` `ebpf.ktime.tai_ns` `ebpf.l3_csum_replace` `ebpf.l4_csum_replace` `ebpf.lirc.sample` `ebpf.loop` `ebpf.loop.yield` `ebpf.lwt.seg6_action` `ebpf.lwt.seg6_adjust_srh` `ebpf.lwt.seg6_store_bytes` `ebpf.map.atomic_add` `ebpf.map.delete` `ebpf.map.for_each` `ebpf.map.for_each.yield` `ebpf.map.inner` `ebpf.map.lookup` `ebpf.map.lookup_percpu` `ebpf.map.peek` `ebpf.map.pop` `ebpf.map.push` `ebpf.map.try_delete` `ebpf.map.try_update` `ebpf.map.update` `ebpf.msg.apply_bytes` `ebpf.msg.cork_bytes` `ebpf.msg.pop_data` `ebpf.msg.pull_data` `ebpf.msg.redirect` `ebpf.numa.node_id` `ebpf.opt_buf.load` `ebpf.packet.check` `ebpf.packet.load` `ebpf.packet.store` `ebpf.packet.window_load` `ebpf.perf.output` `ebpf.probe.retval` `ebpf.probe.target_arg` `ebpf.probe.target_index` `ebpf.program` `ebpf.random.u32` `ebpf.rcu.region` `ebpf.record.field` `ebpf.record.make` `ebpf.redirect` `ebpf.redirect_map` `ebpf.ref.atomic_add` `ebpf.ref.check` `ebpf.ref.field.addr` `ebpf.ref.field.atomic_add` `ebpf.ref.field.atomic_or` `ebpf.ref.field.cmpxchg` `ebpf.ref.field.load` `ebpf.ref.field.store` `ebpf.ref.index` `ebpf.ref.load` `ebpf.ref.store` `ebpf.return` `ebpf.ringbuf.discard` `ebpf.ringbuf.discard_dynptr` `ebpf.ringbuf.if_reserved` `ebpf.ringbuf.output` `ebpf.ringbuf.reserve` `ebpf.ringbuf.reserve_dynptr` `ebpf.ringbuf.store_field` `ebpf.ringbuf.store_record` `ebpf.ringbuf.submit` `ebpf.ringbuf.submit_dynptr` `ebpf.scx.const` `ebpf.scx.cpu_curr` `ebpf.scx.cpuperf_cap` `ebpf.scx.cpuperf_set` `ebpf.scx.create_dsq` `ebpf.scx.dsq_insert` `ebpf.scx.dsq_insert_vtime` `ebpf.scx.dsq_move_to_local` `ebpf.scx.dsq_nr_queued` `ebpf.scx.dsq_peek` `ebpf.scx.dsq_reenq` `ebpf.scx.dump` `ebpf.scx.error` `ebpf.scx.exit` `ebpf.scx.exit_info` `ebpf.scx.kick_cpu` `ebpf.scx.now` `ebpf.scx.pick_idle_cpu` `ebpf.scx.select_cpu_dfl` `ebpf.scx.task_cpu` `ebpf.scx.task_set_dsq_vtime` `ebpf.scx.task_set_slice` `ebpf.seq.write` `ebpf.session.cookie.load` `ebpf.session.cookie.store` `ebpf.session.is_return` `ebpf.sk.ancestor_cgroup_id` `ebpf.sk.assign` `ebpf.sk.cgroup_id` `ebpf.sk.check` `ebpf.sk.field` `ebpf.sk.fullsock` `ebpf.sk.listener` `ebpf.sk.redirect` `ebpf.sk.redirect.request` `ebpf.sk.reuseport_cookie` `ebpf.sk.select_reuseport` `ebpf.sk.tcp_sock` `ebpf.sk.to_tcp` `ebpf.sk.to_tcp6` `ebpf.sk.to_tcp_request` `ebpf.sk.to_tcp_timewait` `ebpf.sk.to_udp6` `ebpf.sk.to_unix` `ebpf.skb.adjust_room` `ebpf.skb.ancestor_cgroup_id` `ebpf.skb.cgroup_classid` `ebpf.skb.cgroup_id` `ebpf.skb.change_head` `ebpf.skb.change_proto` `ebpf.skb.change_tail` `ebpf.skb.change_type` `ebpf.skb.check_mtu` `ebpf.skb.csum_level` `ebpf.skb.ecn_set_ce` `ebpf.skb.get_tunnel_key` `ebpf.skb.hash_recalc` `ebpf.skb.load_bytes` `ebpf.skb.load_bytes_relative` `ebpf.skb.netns_cookie` `ebpf.skb.pull_data` `ebpf.skb.set_hash` `ebpf.skb.set_hash_invalid` `ebpf.skb.set_tunnel_key` `ebpf.skb.sk` `ebpf.skb.socket_classid` `ebpf.skb.socket_uid` `ebpf.skb.store_bytes` `ebpf.skb.under_cgroup` `ebpf.skb.vlan_pop` `ebpf.skb.vlan_push` `ebpf.sock.lookup_tcp` `ebpf.sock.lookup_udp` `ebpf.sock.map_lookup` `ebpf.sock.map_update` `ebpf.sock.ref_check` `ebpf.sock.release` `ebpf.sock.skc_lookup_tcp` `ebpf.sock_addr.bind4` `ebpf.sock_addr.bind6` `ebpf.sock_addr.getsockopt` `ebpf.sock_addr.set_sun_path` `ebpf.sock_addr.setsockopt` `ebpf.sock_ops.cb_flags_set` `ebpf.sock_ops.getsockopt` `ebpf.sock_ops.load_hdr_opt` `ebpf.sock_ops.reserve_hdr_opt` `ebpf.sock_ops.setsockopt` `ebpf.sock_ops.setsockopt_name` `ebpf.sock_ops.store_hdr_opt` `ebpf.spin.region` `ebpf.stack.kernel_id` `ebpf.stack.user_id` `ebpf.storage.delete` `ebpf.storage.get` `ebpf.str.snprintf` `ebpf.str_buf.eq` `ebpf.str_buf.literal` `ebpf.str_buf.strtol` `ebpf.str_buf.strtoul` `ebpf.sys.bpf` `ebpf.sys.close` `ebpf.sysctl.get_current_value` `ebpf.sysctl.get_name` `ebpf.sysctl.get_new_value` `ebpf.sysctl.set_new_value` `ebpf.tail_call` `ebpf.task.ancestor_cgroup_id` `ebpf.task.cgroup_id` `ebpf.task.comm` `ebpf.task.current_btf` `ebpf.task.current_raw` `ebpf.task.find_vma` `ebpf.task.find_vma.yield` `ebpf.task.ns_pid_tgid` `ebpf.task.pid_tgid` `ebpf.task.pt_regs` `ebpf.task.send_signal` `ebpf.task.send_signal_thread` `ebpf.task.uid_gid` `ebpf.task.under_cgroup` `ebpf.timer.callback` `ebpf.timer.cancel` `ebpf.timer.done` `ebpf.timer.init` `ebpf.timer.set_callback` `ebpf.timer.start` `ebpf.tp.buffer.load` `ebpf.tp.buffer.store` `ebpf.tp.field` `ebpf.tp.field.copy` `ebpf.trace.printk` `ebpf.uprobe.arg` `ebpf.usdt.arg` `ebpf.user.addr` `ebpf.user.copy` `ebpf.user.copy_task` `ebpf.user.read` `ebpf.user.read_str` `ebpf.user.str_at` `ebpf.user_ringbuf.callback` `ebpf.user_ringbuf.done` `ebpf.user_ringbuf.drain` `ebpf.verdict` `ebpf.verdict.if` `ebpf.xdp.adjust_head` `ebpf.xdp.adjust_meta` `ebpf.xdp.adjust_tail` `ebpf.xdp.buff_len` `ebpf.xdp.load_bytes` `ebpf.xdp.meta_check` `ebpf.xdp.meta_load` `ebpf.xdp.meta_store` `ebpf.xdp.store_bytes` `ebpf.xsk.lookup` `ebpf.yield`
 - ② Internal operations (28): `ebpf.arena.alloc_br` `ebpf.arena.check_br` `ebpf.arena.free_pages` `ebpf.assume_present` `ebpf.bpf_loop` `ebpf.callback.return` `ebpf.elem.at` `ebpf.elem.in_range` `ebpf.elem.mask` `ebpf.find_vma_call` `ebpf.for_each_map_elem` `ebpf.is_present` `ebpf.iter_num.begin` `ebpf.iter_num.end` `ebpf.iter_num.next_br` `ebpf.iter_scx_dsq.begin` `ebpf.iter_scx_dsq.end` `ebpf.iter_scx_dsq.next_br` `ebpf.ksym.per_cpu_br` `ebpf.loop.spill` `ebpf.loop_callback` `ebpf.meta.check_br` `ebpf.pkt.check_br` `ebpf.rcu.lock` `ebpf.rcu.unlock` `ebpf.spin.lock` `ebpf.spin.unlock` `ebpf.tail_call.try`
 
 ## ① Input operations
@@ -492,6 +492,42 @@ operation ::= `ebpf.cgroup.set_retval` $value attr-dict `:` type($value) `->` ty
 
 
 
+### `ebpf.cgroup_storage.get` (ebpf::CgroupStorageGetOp)
+
+_Borrow the value of the cgroup storage the program was attached with (never NULL)_
+
+Syntax:
+
+```
+operation ::= `ebpf.cgroup_storage.get` $map attr-dict `:` type($map) `->` type($result)
+```
+
+**Stage**: ① Input
+
+**Meaning**: `%v = ebpf.cgroup_storage.get %m : !ebpf.map<"cgroup_storage", K, V> -> !ebpf.borrowed<V>` (or `"percpu_cgroup_storage"`) borrows the value of the storage that belongs to the cgroup and attach type the running program was attached with. The kernel creates that value zero-filled when the program is attached and frees it at detach, so the helper never returns NULL and the result is a borrow without ref.check. With the u64 key the programs of all attach types on one cgroup share one value; with the 16-byte key (struct bpf_cgroup_storage_key) each attach type has its own. A program attached to a parent cgroup updates the parent's value also for a task in a descendant cgroup. For percpu_cgroup_storage the borrow is this CPU's copy (userspace reads one value per possible CPU). The existing ref operations apply as on a map value: ref.load / store / atomic_add for an integer V, ref.field.load / store / atomic_add for a record V, and calls to functions taking the borrow.
+
+**Constraints**: Only in the body of an ebpf.program (map handles do not enter an ebpf.func, a timer callback or a callback ebpf.loop) of a kind tagged cgroup_storage in ProgramKinds.def (cgroup_skb, cgroup_sock, cgroup_sock_addr, sock_ops, cgroup_device, cgroup_sysctl, cgroup_sockopt, lsm_cgroup). %m is one of the program's own map handles of kind cgroup_storage or percpu_cgroup_storage; the result is !ebpf.borrowed of the map value type. A program uses at most one map of each of the two kinds (the kernel refuses a second one with EBUSY); both diagnostics name the two maps. Other map operations on these kinds are rejected. Not allowed inside ebpf.loop. The schema requires a u64 key or a 16-byte record key of exactly a u64 at 0 and a u32 at 8, an integer or record value, max_entries 0, flags 0, no payload record; spin_lock, timer and kptr fields are rejected by the existing value rules.
+
+**Lowering**: Unchanged in ②. Stage ③ calls get_local_storage(map, 0) (flags 0 — the verifier refuses any other value) and binds the result as the borrow, with no NULL branch (the UAPI table marks the helper non-null).
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it. Static: lit (schema, op, kind and one-map-per-kind negatives, the helper call with no NULL test in the ELF, the map definitions and key BTF compared with clang's), elf-snapshot, opcheck. Kernel load and execution on four kernels are a separate VM differential.
+
+**Unsupported**: The op in an ebpf.func, a callback or an ebpf.loop body; flags other than 0; the BPF_F_NUMA_NODE / access map flags; the _deprecated UAPI spellings (rejected by name, pointing at the plain spelling); a spin_lock in a cgroup_storage value (the kernel allows one; the compiler keeps spin_lock to array maps).
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `map` | a BPF map handle with kind, key type and value type |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a checked borrowed reference without ownership |
+
+
+
 ### `ebpf.clone_redirect` (ebpf::CloneRedirectOp)
 
 _Clone an skb to an interface and return raw helper status_
@@ -856,13 +892,13 @@ operation ::= `ebpf.ctx.field` $ctx $field (`[` $index^ `]`)? attr-dict `:` type
 **Meaning**: Reads a named field of the kind's CTX struct and returns its declared integer width: xdp_md for XDP, __sk_buff for sched_cls, bpf_sk_lookup, bpf_nf_ctx, bpf_raw_tracepoint_args, or bpf_perf_event_data. perf_event offsets depend on arch pt_regs size, requiring program arch x86_64, UAPI values, and trace_perf arch requirements. Reads after ctx.field.store observe the stored value; not Pure and cannot be reordered / merged.
 **Pointer fields** marked btf in capability-table column 8 (e.g. netfilter state → nf_hook_state, skb → sk_buff) return non-NULL !ebpf.kptr<"S">, kernel type PTR_TO_BTF_ID | PTR_TRUSTED. Use CO-RE kfield.load for pointee fields. Flexible arrays with UAPI count 0, such as raw_tp args, require a constant element index: `ebpf.ctx.field %ctx "args"[1] : !ebpf.ctx<"raw_tp"> -> i64`.
 
-**Constraints**: Context must be an ebpf.program entry argument, not static-function context, because attach type matters. Kind must have CTX; field must exist in UAPI ctxfield and abi/ctxaccess.tsv for program type / expected_attach_type / struct / field / r / width. Result width must match. Packet pointer fields data / data_end / data_meta are absent: use packet ops. A btf-marked field permits only the corresponding kptr type, rejecting integer address exposure / another struct name. Non-btf fields cannot yield kptr. S must exist in btf.scope @kernel / schema core.kernel_types. Flexible arrays require index 0..11 (bpf_tracing_ctx_access 8 × MAX_BPF_FUNC_ARGS; KernelABI.h kMaxFlexCtxIndex); scalar indices and fixed-length arrays are rejected.
+**Constraints**: Context must be an ebpf.program entry argument, not static-function context, because attach type matters. Kind must have CTX; field must exist in UAPI ctxfield and abi/ctxaccess.tsv for program type / expected_attach_type / struct / field / r / width. Result width must match. Packet pointer fields data / data_end / data_meta are absent: use packet ops. A btf-marked field permits only the corresponding kptr type, rejecting integer address exposure / another struct name. Non-btf fields cannot yield kptr. S must exist in btf.scope @kernel / schema core.kernel_types. Flexible arrays require index 0..11 (bpf_tracing_ctx_access 8 × MAX_BPF_FUNC_ARGS; KernelABI.h kMaxFlexCtxIndex); a scalar field takes no index. A fixed-length array (count N > 1, e.g. sock_ops args) is read one element at a time with a constant index 0..N-1, and only when the table has a read row for it, whose probe record has a line per element (`ebpf.ctx.field %ctx "args"[2] : !ebpf.ctx<"sock_ops"> -> i32`); a fixed array without a row, and any write to a fixed array, is rejected. In bpf_sock_ops, args shares its storage with reply and replylong (a union at offset 4): args[0] is the same 4 bytes as reply, so a program that writes reply and then reads args[0] reads its own write.
 
 **Lowering**: Stage ③ bpfabi.ctx_field_load uses UAPI offset + index × element width and capability-table width (eight-byte pointer result for kptr). Exit checks both tables. Stage ④ emits one load at the declared width; verifier ctx access depends on exact offset / width, so it is neither split nor combined. No helper.
 
-**Evidence**: F36, F37. UAPI-header offsetof agreement and all capability rows accepted by 7.1.8 load probes; XDP ingress_ifindex / sched_cls len / mark C differential test runs; raw_tp indexed args test-run / sys_enter attach; sk_lookup five reads and netns attach; netfilter state / skb pointers plus CO-RE reads; child-cgroup bpf_sock / bpf_sock_addr / bpf_sock_ops reads and mark / user_port stores; netns sk_skb len / local_port and sk_msg size / family; reuseport len / eth_protocol / ip_protocol / bind_inany / hash; sk_msg addresses / ports and reuseport migration len; own-thread cpu-clock perf_event sample_period, all compared with C.
+**Evidence**: F36, F37. UAPI-header offsetof agreement and all capability rows accepted by 7.1.8 load probes; XDP ingress_ifindex / sched_cls len / mark C differential test runs; raw_tp indexed args test-run / sys_enter attach; sk_lookup five reads and netns attach; netfilter state / skb pointers plus CO-RE reads; child-cgroup bpf_sock / bpf_sock_addr / bpf_sock_ops reads and mark / user_port stores; netns sk_skb len / local_port and sk_msg size / family; reuseport len / eth_protocol / ip_protocol / bind_inany / hash; sk_msg addresses / ports and reuseport migration len; own-thread cpu-clock perf_event sample_period, all compared with C; sock_ops args[0..3] (one load probe per element), skb_len, skb_tcp_flags and bpf_sock_ops_cb_flags read probes accepted and their write negatives rejected on 7.1.8 and 7.3.1 (args[0] has no write negative: it aliases the writable reply).
 
-**Unsupported**: Type / attach / field / width absent from the table, fixed arrays, struct-valued fields, and narrow loads. Pointee struct names are hand-maintained is_valid_access facts, not checked at load; ctxaccess asks only whether reads are accepted. Compile time does not check raw_tp index against tracepoint argument count; attach rejects excessive max_ctx_offset with -EINVAL in bpf_probe_register.
+**Unsupported**: Type / attach / field / width absent from the table, fixed arrays without a read row and writes to fixed arrays, struct-valued fields, and narrow loads. Pointee struct names are hand-maintained is_valid_access facts, not checked at load; ctxaccess asks only whether reads are accepted. Compile time does not check raw_tp index against tracepoint argument count; attach rejects excessive max_ctx_offset with -EINVAL in bpf_probe_register.
 
 #### Attributes:
 
@@ -1963,7 +1999,7 @@ Traits: `RecursiveMemoryEffects`
 
 | Result | Description |
 | :----: | ----------- |
-| `results` | variadic of signless integer or a NUL-terminated N-byte stack string snapshot, passed only to a sched_ext dump's %s |
+| `results` | variadic of signless integer or a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
 
 
 
@@ -1995,7 +2031,7 @@ Traits: `HasParent<IfOp>`, `Terminator`
 
 | Operand | Description |
 | :-----: | ----------- |
-| `values` | variadic of signless integer or a NUL-terminated N-byte stack string snapshot, passed only to a sched_ext dump's %s |
+| `values` | variadic of signless integer or a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
 
 
 
@@ -2575,7 +2611,7 @@ operation ::= `ebpf.kernel.read_str_buf` $ptr $field attr-dict `:` type($ptr) `-
 
 | Result | Description |
 | :----: | ----------- |
-| `buf` | a NUL-terminated N-byte stack string snapshot, passed only to a sched_ext dump's %s |
+| `buf` | a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
 | `status` | 64-bit signless integer |
 
 
@@ -2934,7 +2970,7 @@ _Check a nullable kernel pointer and introduce kptr only in the present region_
 Syntax:
 
 ```
-operation ::= `ebpf.kptr.check` $ptr attr-dict `:` type($ptr) (`->` type($results)^)?
+operation ::= `ebpf.kptr.check` $ptr attr-dict `:` custom<KPtrCheckOperand>(type($ptr)) (`->` type($results)^)?
               `present` $presentRegion `absent` $absentRegion
 ```
 
@@ -4366,6 +4402,50 @@ operation ::= `ebpf.numa.node_id` attr-dict `:` type($result)
 | Result | Description |
 | :----: | ----------- |
 | `result` | 64-bit signless integer |
+
+
+
+### `ebpf.opt_buf.load` (ebpf::OptBufLoadOp)
+
+_Read one byte of a TCP option buffer at a constant index_
+
+Syntax:
+
+```
+operation ::= `ebpf.opt_buf.load` $buf `[` $index `]` attr-dict `:` type($buf) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Reads byte i of the `!ebpf.opt_buf<N>` snapshot that ebpf.sock_ops.load_hdr_opt returned. Every byte is defined (see the type). The buffer is immutable after the load, so the read has no memory effect, and two reads of the same byte of the same buffer may be merged.
+**Constraints**: A constant index 0 <= i < N.
+**Lowering**: Stage ③ one 1-byte load at the buffer + i.
+**Evidence**: Out of scope — no release F row yet; static checks cover it, and a separate run covers it in VMs on 4 kernels against an independent C oracle.
+**Unsupported**: A run-time index, wider reads.
+
+Traits: `AlwaysSpeculatableImplTrait`
+
+Interfaces: `ConditionallySpeculatable`, `NoMemoryEffect (MemoryEffectOpInterface)`
+
+Effects: `MemoryEffects::Effect{}`
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>index</code></td><td>::mlir::IntegerAttr</td><td>64-bit signless integer attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `buf` | the N-byte buffer a sock_ops TCP header-option search fills |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | 8-bit signless integer |
 
 
 
@@ -6765,6 +6845,38 @@ operation ::= `ebpf.session.is_return` $ctx attr-dict `:` type($ctx) `->` type($
 
 
 
+### `ebpf.sk.ancestor_cgroup_id` (ebpf::SkAncestorCgroupIdOp)
+
+_Raw id of an ancestor cgroup of a socket (sk_ancestor_cgroup_id)_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.ancestor_cgroup_id` $sk `,` $level attr-dict `:` type($sk) `,` type($level) `->` type($id)
+```
+
+**Stage**: ① Input
+**Meaning**: Raw u64 bits returned by sk_ancestor_cgroup_id(sk, level) on a checked !ebpf.sk<K> or a checked owned !ebpf.sock_ref: the id of the ancestor at `level` (0 is the root) of the socket's cgroup; 0 when it is not a full socket, for a negative level or for a level deeper than the socket's cgroup (source reading; the values are measured separately).
+**Constraints**: cgroup_skb programs only (OPS `sk.cgroup_id`), with the placement of ebpf.skb.sk. `level` is any i32 value and is not range-checked by the compiler.
+**Lowering**: Unchanged in ②; ③ one call to helper sk_ancestor_cgroup_id with the socket pointer and the sign-extended level (the kernel reads an int).
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: sched_cls and other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release |
+| `level` | 32-bit signless integer |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `id` | 64-bit signless integer |
+
+
+
 ### `ebpf.sk.assign` (ebpf::SkAssignOp)
 
 _Select a checked socket as an sk_lookup result, returning raw bpf_sk_assign status_
@@ -6807,6 +6919,172 @@ operation ::= `ebpf.sk.assign` $ctx `,` $sock (`replace` $replace^)? (`no_reusep
 | Result | Description |
 | :----: | ----------- |
 | `status` | 64-bit signless integer |
+
+
+
+### `ebpf.sk.cgroup_id` (ebpf::SkCgroupIdOp)
+
+_Raw cgroup v2 id of a socket (sk_cgroup_id)_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.cgroup_id` $sk attr-dict `:` type($sk) `->` type($id)
+```
+
+**Stage**: ① Input
+**Meaning**: Raw u64 bits returned by sk_cgroup_id(sk) on a checked !ebpf.sk<K> or a checked owned !ebpf.sock_ref: the cgroup v2 id of the socket; 0 when it is not a full socket (source reading; the value is measured separately). The skb-based twin is `ebpf.skb.cgroup_id`.
+**Constraints**: cgroup_skb programs only (OPS `sk.cgroup_id`), with the placement of ebpf.skb.sk.
+**Lowering**: Unchanged in ②; ③ one call to helper sk_cgroup_id with the socket pointer.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: sched_cls and other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `id` | 64-bit signless integer |
+
+
+
+### `ebpf.sk.check` (ebpf::SkCheckOp)
+
+_Check a nullable borrowed socket and introduce the checked socket in the present region_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.check` $ptr attr-dict `:` type($ptr) (`->` type($results)^)?
+              `present` $presentRegion `absent` $absentRegion
+```
+
+**Stage**: ① Input
+**Meaning**: NULL executes absent; non-NULL executes present with the checked !ebpf.sk<K> of the operand's K. Both arms may yield scalars. Nothing is released on either arm.
+**Constraints**: The operand is !ebpf.sk_or_null<K>, checked exactly once (it has no other use). Single-block regions: present takes one !ebpf.sk<K> argument, absent none, each ends with ebpf.yield of scalars only. The present argument is used only by the casts, the ids and the networking ebpf.sk.to_* casts. Placement and kinds as ebpf.skb.sk.
+**Lowering**: Stage ② is_present plus true-edge assume_present, as ebpf.kptr.check; ③ the same pointer and a NULL branch.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: Yielding, passing or capturing the socket.
+
+Traits: `RecursiveMemoryEffects`
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ptr` | a nullable borrowed socket (the skb's socket or a socket cast), not reference counted |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `results` | variadic of any non-token type |
+
+
+
+### `ebpf.sk.field` (ebpf::SkFieldOp)
+
+_Read a socket-object field (bpf_sock / bpf_tcp_sock) at its fixed UAPI offset_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.field` $sk $field (`[` $index^ `]`)? attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Reads one field of the socket object behind a checked !ebpf.sk<K> and returns its raw bits at the declared width. K picks the struct: sock_common and sock read struct bpf_sock, tcp_sock reads struct bpf_tcp_sock. No byte swap and no sign extension: state and src_port are host order, dst_port is network order (a 2-byte __be16 read as i16), rx_queue_mapping is an __s32 read as signless i32. Fixed arrays (src_ip6, dst_ip6: four 4-byte elements) take a constant element index: `ebpf.sk.field %c "src_ip6"[2] : !ebpf.sk<"sock"> -> i32`.
+**Constraints**: OPS `skb.sk` (cgroup_skb, sched_cls), with the placement of ebpf.skb.sk: the program body and the regions of ebpf.if / ebpf.sk.check / ebpf.sock.ref_check / ebpf.kptr.check. The operand is a checked !ebpf.sk<K> (the sk.check present argument). (K, field, width) must be a row of abi/sockaccess.tsv: sock_common reads the bpf_sock fields except type, protocol, mark and priority; sock reads every bpf_sock field; tcp_sock reads every bpf_tcp_sock field. The result width is the declared width (8 bytes for bytes_received / bytes_acked, 2 for dst_port, 4 otherwise). Arrays need an index 0..3; scalars take none. A value derived from an owned !ebpf.sock_ref is read before its release.
+**Lowering**: Unchanged in ②; ③ bpfabi.sock_field_load with the socket kind, the UAPI offset + index × 4 and the width (the ③ exit check rechecks both tables); ④ one volatile load at that offset and width, which the verifier rewrites to the kernel layout. No helper.
+**Evidence**: Out of scope — no release F row yet; static checks cover it, and abi/sockaccess.tsv is probed on four kernels: in VMs on 7.3.1, 7.1.8, 6.12.111 and 6.6.157, a load-only probe accepts every table read (one load per array element) at its UAPI offset and declared width, and refuses three negative reads (type through sock_common, the padding after dst_port, an 8-byte snd_cwnd). The records are abi/sockaccess.probe/<release>.tsv. The probe does not show a runtime value for every field.
+**Unsupported**: Narrower reads (the kernel allows some; the compiler offers only declared widths), writes (the verifier refuses them), a !ebpf.sock_ref or !ebpf.kptr operand, and variable indices. **No requirements row**: the load-time precheck does not judge whether the target kernel accepts a socket-field read, so a precheck that passes does not mean the read loads; a refused read fails in the verifier.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>field</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+<tr><td><code>index</code></td><td>::mlir::IntegerAttr</td><td>64-bit signless integer attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | signless integer |
+
+
+
+### `ebpf.sk.fullsock` (ebpf::SkFullsockOp)
+
+_Cast a socket with sk_fullsock, giving a nullable borrowed socket_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.fullsock` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls sk_fullsock(sk) on a checked !ebpf.sk<K> (any K) or a checked owned !ebpf.sock_ref. The kernel returns the full socket (NULL for a request or TIME_WAIT minisock); the result is !ebpf.sk_or_null<"sock">, borrowed. A result derived from an owned !ebpf.sock_ref is owned by it: every use of the result and of every value derived from it must come before that reference's ebpf.sock.release, and the release is then in the top-level block of the reference's present region (ebpf-verify-ownership).
+**Constraints**: cgroup_skb and sched_cls programs (OPS `skb.sk`), with the placement of ebpf.skb.sk. The result has exactly one use, an ebpf.sk.check.
+**Lowering**: Unchanged in ②; ③ one call to helper sk_fullsock with the socket pointer unchanged. Requirements carry its helper row.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: sock_ops and cgroup_sockopt (no socket source here) and the tracing kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable borrowed socket (the skb's socket or a socket cast), not reference counted |
+
+
+
+### `ebpf.sk.listener` (ebpf::SkListenerOp)
+
+_Cast a socket with get_listener_sock, giving a nullable borrowed socket_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.listener` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls get_listener_sock(sk) on a checked !ebpf.sk<K> (any K) or a checked owned !ebpf.sock_ref. The kernel returns the listener of a request socket, or the socket itself when it is a listener (otherwise NULL); the result is !ebpf.sk_or_null<"sock">, borrowed. A result derived from an owned !ebpf.sock_ref is owned by it: every use of the result and of every value derived from it must come before that reference's ebpf.sock.release, and the release is then in the top-level block of the reference's present region (ebpf-verify-ownership).
+**Constraints**: cgroup_skb and sched_cls programs (OPS `skb.sk`), with the placement of ebpf.skb.sk. The result has exactly one use, an ebpf.sk.check.
+**Lowering**: Unchanged in ②; ③ one call to helper get_listener_sock with the socket pointer unchanged. Requirements carry its helper row.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: sock_ops and cgroup_sockopt (no socket source here) and the tracing kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable borrowed socket (the skb's socket or a socket cast), not reference counted |
 
 
 
@@ -6979,6 +7257,223 @@ operation ::= `ebpf.sk.select_reuseport` $ctx `,` $map `[` $key `]` attr-dict `:
 
 
 
+### `ebpf.sk.tcp_sock` (ebpf::SkTcpSockOp)
+
+_Cast a socket with tcp_sock, giving a nullable borrowed socket_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.tcp_sock` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls tcp_sock(sk) on a checked !ebpf.sk<K> (any K) or a checked owned !ebpf.sock_ref. The kernel returns the socket as a TCP socket (NULL when it is not a full TCP socket); the result is !ebpf.sk_or_null<"tcp_sock">, borrowed. A result derived from an owned !ebpf.sock_ref is owned by it: every use of the result and of every value derived from it must come before that reference's ebpf.sock.release, and the release is then in the top-level block of the reference's present region (ebpf-verify-ownership).
+**Constraints**: cgroup_skb and sched_cls programs (OPS `skb.sk`), with the placement of ebpf.skb.sk. The result has exactly one use, an ebpf.sk.check.
+**Lowering**: Unchanged in ②; ③ one call to helper tcp_sock with the socket pointer unchanged. Requirements carry its helper row.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: sock_ops and cgroup_sockopt (no socket source here) and the tracing kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable borrowed socket (the skb's socket or a socket cast), not reference counted |
+
+
+
+### `ebpf.sk.to_tcp` (ebpf::SkToTcpOp)
+
+_Cast a socket to struct tcp_sock with skc_to_tcp_sock_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.to_tcp` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls skc_to_tcp_sock(sk) on a checked !ebpf.sk<K> (any K), a checked owned !ebpf.sock_ref or, in the tracing kinds, a checked !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> (a BTF socket argument), giving !ebpf.kptr_or_null<"tcp_sock"> (NULL when the socket is not one). The checked pointer (ebpf.kptr.check) is read with ebpf.kfield.load / ebpf.kfield.copy through CO-RE, with their existing kfield requirements rows. A result derived from an owned !ebpf.sock_ref is owned by it, under the release rule of the casts, and ebpf.kfield.ptr is refused on it (the pointer it reads is not tied to the owner). A result cast from a kernel pointer has no socket owner; ebpf.kfield.ptr on it keeps the kernel pointer rules. Reading through any result needs a GPL-compatible license (checked at emission).
+**Constraints**: A !ebpf.sk<K> or !ebpf.sock_ref operand in cgroup_skb and sched_cls programs (OPS `skb.sk`); a !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> operand, the present argument of an ebpf.kptr.check, in fentry, fexit, tp_btf and lsm programs (OPS `sk.to_btf`). Either way with the placement of ebpf.skb.sk (the program body and check regions; not a function, loop body or callback). The struct is declared in the schema's core.kernel_types (ebpf-verify-kptr). The result has exactly one use, an ebpf.kptr.check, whose checked pointer is used only by ebpf.kfield.load / copy / ptr. The kernel offers these helpers only to a loader with CAP_PERFMON; the compiler does not model the loader, the verifier refuses loudly.
+**Lowering**: Unchanged in ②; ③ one call to helper skc_to_tcp_sock with the socket pointer unchanged. Requirements carry its helper row; field reads keep their kfield rows.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: skc_to_mptcp_sock (deferred: its argument is not a BTF socket, and it returns NULL on three of the four VM kernels), a kernel pointer of another struct, other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release or a pointer to an internal kernel struct obtained from tracing arguments |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable pointer to an internal kernel struct |
+
+
+
+### `ebpf.sk.to_tcp6` (ebpf::SkToTcp6Op)
+
+_Cast a socket to struct tcp6_sock with skc_to_tcp6_sock_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.to_tcp6` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls skc_to_tcp6_sock(sk) on a checked !ebpf.sk<K> (any K), a checked owned !ebpf.sock_ref or, in the tracing kinds, a checked !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> (a BTF socket argument), giving !ebpf.kptr_or_null<"tcp6_sock"> (NULL when the socket is not one). The checked pointer (ebpf.kptr.check) is read with ebpf.kfield.load / ebpf.kfield.copy through CO-RE, with their existing kfield requirements rows. A result derived from an owned !ebpf.sock_ref is owned by it, under the release rule of the casts, and ebpf.kfield.ptr is refused on it (the pointer it reads is not tied to the owner). A result cast from a kernel pointer has no socket owner; ebpf.kfield.ptr on it keeps the kernel pointer rules. Reading through any result needs a GPL-compatible license (checked at emission).
+**Constraints**: A !ebpf.sk<K> or !ebpf.sock_ref operand in cgroup_skb and sched_cls programs (OPS `skb.sk`); a !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> operand, the present argument of an ebpf.kptr.check, in fentry, fexit, tp_btf and lsm programs (OPS `sk.to_btf`). Either way with the placement of ebpf.skb.sk (the program body and check regions; not a function, loop body or callback). The struct is declared in the schema's core.kernel_types (ebpf-verify-kptr). The result has exactly one use, an ebpf.kptr.check, whose checked pointer is used only by ebpf.kfield.load / copy / ptr. The kernel offers these helpers only to a loader with CAP_PERFMON; the compiler does not model the loader, the verifier refuses loudly.
+**Lowering**: Unchanged in ②; ③ one call to helper skc_to_tcp6_sock with the socket pointer unchanged. Requirements carry its helper row; field reads keep their kfield rows.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: skc_to_mptcp_sock (deferred: its argument is not a BTF socket, and it returns NULL on three of the four VM kernels), a kernel pointer of another struct, other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release or a pointer to an internal kernel struct obtained from tracing arguments |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable pointer to an internal kernel struct |
+
+
+
+### `ebpf.sk.to_tcp_request` (ebpf::SkToTcpRequestOp)
+
+_Cast a socket to struct tcp_request_sock with skc_to_tcp_request_sock_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.to_tcp_request` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls skc_to_tcp_request_sock(sk) on a checked !ebpf.sk<K> (any K), a checked owned !ebpf.sock_ref or, in the tracing kinds, a checked !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> (a BTF socket argument), giving !ebpf.kptr_or_null<"tcp_request_sock"> (NULL when the socket is not one). The checked pointer (ebpf.kptr.check) is read with ebpf.kfield.load / ebpf.kfield.copy through CO-RE, with their existing kfield requirements rows. A result derived from an owned !ebpf.sock_ref is owned by it, under the release rule of the casts, and ebpf.kfield.ptr is refused on it (the pointer it reads is not tied to the owner). A result cast from a kernel pointer has no socket owner; ebpf.kfield.ptr on it keeps the kernel pointer rules. Reading through any result needs a GPL-compatible license (checked at emission).
+**Constraints**: A !ebpf.sk<K> or !ebpf.sock_ref operand in cgroup_skb and sched_cls programs (OPS `skb.sk`); a !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> operand, the present argument of an ebpf.kptr.check, in fentry, fexit, tp_btf and lsm programs (OPS `sk.to_btf`). Either way with the placement of ebpf.skb.sk (the program body and check regions; not a function, loop body or callback). The struct is declared in the schema's core.kernel_types (ebpf-verify-kptr). The result has exactly one use, an ebpf.kptr.check, whose checked pointer is used only by ebpf.kfield.load / copy / ptr. The kernel offers these helpers only to a loader with CAP_PERFMON; the compiler does not model the loader, the verifier refuses loudly.
+**Lowering**: Unchanged in ②; ③ one call to helper skc_to_tcp_request_sock with the socket pointer unchanged. Requirements carry its helper row; field reads keep their kfield rows.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: skc_to_mptcp_sock (deferred: its argument is not a BTF socket, and it returns NULL on three of the four VM kernels), a kernel pointer of another struct, other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release or a pointer to an internal kernel struct obtained from tracing arguments |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable pointer to an internal kernel struct |
+
+
+
+### `ebpf.sk.to_tcp_timewait` (ebpf::SkToTcpTimewaitOp)
+
+_Cast a socket to struct tcp_timewait_sock with skc_to_tcp_timewait_sock_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.to_tcp_timewait` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls skc_to_tcp_timewait_sock(sk) on a checked !ebpf.sk<K> (any K), a checked owned !ebpf.sock_ref or, in the tracing kinds, a checked !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> (a BTF socket argument), giving !ebpf.kptr_or_null<"tcp_timewait_sock"> (NULL when the socket is not one). The checked pointer (ebpf.kptr.check) is read with ebpf.kfield.load / ebpf.kfield.copy through CO-RE, with their existing kfield requirements rows. A result derived from an owned !ebpf.sock_ref is owned by it, under the release rule of the casts, and ebpf.kfield.ptr is refused on it (the pointer it reads is not tied to the owner). A result cast from a kernel pointer has no socket owner; ebpf.kfield.ptr on it keeps the kernel pointer rules. Reading through any result needs a GPL-compatible license (checked at emission).
+**Constraints**: A !ebpf.sk<K> or !ebpf.sock_ref operand in cgroup_skb and sched_cls programs (OPS `skb.sk`); a !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> operand, the present argument of an ebpf.kptr.check, in fentry, fexit, tp_btf and lsm programs (OPS `sk.to_btf`). Either way with the placement of ebpf.skb.sk (the program body and check regions; not a function, loop body or callback). The struct is declared in the schema's core.kernel_types (ebpf-verify-kptr). The result has exactly one use, an ebpf.kptr.check, whose checked pointer is used only by ebpf.kfield.load / copy / ptr. The kernel offers these helpers only to a loader with CAP_PERFMON; the compiler does not model the loader, the verifier refuses loudly.
+**Lowering**: Unchanged in ②; ③ one call to helper skc_to_tcp_timewait_sock with the socket pointer unchanged. Requirements carry its helper row; field reads keep their kfield rows.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: skc_to_mptcp_sock (deferred: its argument is not a BTF socket, and it returns NULL on three of the four VM kernels), a kernel pointer of another struct, other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release or a pointer to an internal kernel struct obtained from tracing arguments |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable pointer to an internal kernel struct |
+
+
+
+### `ebpf.sk.to_udp6` (ebpf::SkToUdp6Op)
+
+_Cast a socket to struct udp6_sock with skc_to_udp6_sock_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.to_udp6` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls skc_to_udp6_sock(sk) on a checked !ebpf.sk<K> (any K), a checked owned !ebpf.sock_ref or, in the tracing kinds, a checked !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> (a BTF socket argument), giving !ebpf.kptr_or_null<"udp6_sock"> (NULL when the socket is not one). The checked pointer (ebpf.kptr.check) is read with ebpf.kfield.load / ebpf.kfield.copy through CO-RE, with their existing kfield requirements rows. A result derived from an owned !ebpf.sock_ref is owned by it, under the release rule of the casts, and ebpf.kfield.ptr is refused on it (the pointer it reads is not tied to the owner). A result cast from a kernel pointer has no socket owner; ebpf.kfield.ptr on it keeps the kernel pointer rules. Reading through any result needs a GPL-compatible license (checked at emission).
+**Constraints**: A !ebpf.sk<K> or !ebpf.sock_ref operand in cgroup_skb and sched_cls programs (OPS `skb.sk`); a !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> operand, the present argument of an ebpf.kptr.check, in fentry, fexit, tp_btf and lsm programs (OPS `sk.to_btf`). Either way with the placement of ebpf.skb.sk (the program body and check regions; not a function, loop body or callback). The struct is declared in the schema's core.kernel_types (ebpf-verify-kptr). The result has exactly one use, an ebpf.kptr.check, whose checked pointer is used only by ebpf.kfield.load / copy / ptr. The kernel offers these helpers only to a loader with CAP_PERFMON; the compiler does not model the loader, the verifier refuses loudly.
+**Lowering**: Unchanged in ②; ③ one call to helper skc_to_udp6_sock with the socket pointer unchanged. Requirements carry its helper row; field reads keep their kfield rows.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: skc_to_mptcp_sock (deferred: its argument is not a BTF socket, and it returns NULL on three of the four VM kernels), a kernel pointer of another struct, other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release or a pointer to an internal kernel struct obtained from tracing arguments |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable pointer to an internal kernel struct |
+
+
+
+### `ebpf.sk.to_unix` (ebpf::SkToUnixOp)
+
+_Cast a socket to struct unix_sock with skc_to_unix_sock_
+
+Syntax:
+
+```
+operation ::= `ebpf.sk.to_unix` $sk attr-dict `:` type($sk) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Calls skc_to_unix_sock(sk) on a checked !ebpf.sk<K> (any K), a checked owned !ebpf.sock_ref or, in the tracing kinds, a checked !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> (a BTF socket argument), giving !ebpf.kptr_or_null<"unix_sock"> (NULL when the socket is not one). The checked pointer (ebpf.kptr.check) is read with ebpf.kfield.load / ebpf.kfield.copy through CO-RE, with their existing kfield requirements rows. A result derived from an owned !ebpf.sock_ref is owned by it, under the release rule of the casts, and ebpf.kfield.ptr is refused on it (the pointer it reads is not tied to the owner). A result cast from a kernel pointer has no socket owner; ebpf.kfield.ptr on it keeps the kernel pointer rules. Reading through any result needs a GPL-compatible license (checked at emission).
+**Constraints**: A !ebpf.sk<K> or !ebpf.sock_ref operand in cgroup_skb and sched_cls programs (OPS `skb.sk`); a !ebpf.kptr<"sock"> / !ebpf.kptr<"sock_common"> operand, the present argument of an ebpf.kptr.check, in fentry, fexit, tp_btf and lsm programs (OPS `sk.to_btf`). Either way with the placement of ebpf.skb.sk (the program body and check regions; not a function, loop body or callback). The struct is declared in the schema's core.kernel_types (ebpf-verify-kptr). The result has exactly one use, an ebpf.kptr.check, whose checked pointer is used only by ebpf.kfield.load / copy / ptr. The kernel offers these helpers only to a loader with CAP_PERFMON; the compiler does not model the loader, the verifier refuses loudly.
+**Lowering**: Unchanged in ②; ③ one call to helper skc_to_unix_sock with the socket pointer unchanged. Requirements carry its helper row; field reads keep their kfield rows.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: skc_to_mptcp_sock (deferred: its argument is not a BTF socket, and it returns NULL on three of the four VM kernels), a kernel pointer of another struct, other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `sk` | a checked non-NULL borrowed socket or a checked non-NULL owned socket reference with linear release or a pointer to an internal kernel struct obtained from tracing arguments |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable pointer to an internal kernel struct |
+
+
+
 ### `ebpf.skb.adjust_room` (ebpf::SkbAdjustRoomOp)
 
 _Adjust sk_skb headroom with zero mode and flags and return raw status_
@@ -7074,7 +7569,7 @@ operation ::= `ebpf.skb.cgroup_classid` $ctx attr-dict `:` type($ctx) `->` type(
 **Constraints**: Own sched_cls entry context (OPS `skb.meta`), outside loops, static functions and callbacks.
 **Lowering**: Call helper get_cgroup_classid.
 **Evidence**: F81. Static contracts; kernel execution is a separate measurement.
-**Unsupported**: skb_cgroup_classid (socket owner's classid), other kinds.
+**Unsupported**: Other kinds. The classid of the skb's socket (skb_cgroup_classid) is its twin `ebpf.skb.socket_classid`.
 
 #### Operands:
 
@@ -7671,6 +8166,68 @@ operation ::= `ebpf.skb.set_tunnel_key` $ctx `,` $key `flags` $flags attr-dict `
 
 
 
+### `ebpf.skb.sk` (ebpf::SkbSkOp)
+
+_The skb's socket as a nullable borrowed sock_common_
+
+Syntax:
+
+```
+operation ::= `ebpf.skb.sk` $ctx attr-dict `:` type($ctx) `->` type($result)
+```
+
+**Stage**: ① Input
+**Meaning**: Reads `__sk_buff.sk`: the socket the skb belongs to, or NULL. The kernel gives it as PTR_TO_SOCK_COMMON_OR_NULL; the program borrows it for the whole invocation and never releases it.
+**Constraints**: Own entry context of a cgroup_skb or sched_cls program (OPS `skb.sk`), in the program body or the regions of ebpf.if / ebpf.sk.check / ebpf.sock.ref_check / ebpf.kptr.check; not in a function, loop body or callback. The result has exactly one use, an ebpf.sk.check.
+**Lowering**: Unchanged in ②; ③ is one volatile 8-byte context load at the UAPI table's `__sk_buff.sk` offset. It is a pointer field, which the context-access capability table does not list, so it adds no requirements row.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: The other kinds with `__sk_buff.sk` (socket_filter, lwt, sk_skb) and the socket fields of other contexts.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | a nullable borrowed socket (the skb's socket or a socket cast), not reference counted |
+
+
+
+### `ebpf.skb.socket_classid` (ebpf::SkbSocketClassidOp)
+
+_Raw net_cls classid of the skb's socket (skb_cgroup_classid)_
+
+Syntax:
+
+```
+operation ::= `ebpf.skb.socket_classid` $ctx attr-dict `:` type($ctx) `->` type($classid)
+```
+
+**Stage**: ① Input
+**Meaning**: Raw i64 result of skb_cgroup_classid(ctx): the cgroup-v1 net_cls classid of the skb's full socket, 0 without one or without CONFIG_CGROUP_NET_CLASSID. The classid occupies the low 32 bits. Its twin `ebpf.skb.cgroup_classid` reads the current task's classid instead.
+**Constraints**: Own sched_cls entry context (OPS `skb.socket_classid`), outside loops, static functions and callbacks.
+**Lowering**: Call helper skb_cgroup_classid.
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+**Unsupported**: Other kinds.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `classid` | 64-bit signless integer |
+
+
+
 ### `ebpf.skb.socket_uid` (ebpf::SkbSocketUidOp)
 
 _Raw uid bits of the skb's socket (get_socket_uid)_
@@ -7859,10 +8416,10 @@ operation ::= `ebpf.sock.lookup_tcp` $ctx `,` $tuple attr-dict `:` type($ctx) `,
 
 **Stage**: ① Input
 **Meaning**: Calls sk_lookup_tcp(ctx, tuple, size, BPF_F_CURRENT_NETNS, 0). NULL means the helper did not return a usable full socket; the cause is not distinguishable. Even NULL must pass through sock.ref_check.
-**Constraints**: Own entry context of an xdp or sched_cls program (OPS sock.lookup), in the program body or ebpf.if / sock.ref_check arms; not in packet.check, loops, callbacks or functions. The tuple is an ebpf.record.make result whose record is exactly the ipv4 (12 B: saddr, daddr u32; sport, dport u16) or ipv6 (36 B: saddr[4], daddr[4] u32; sport, dport u16) view from the UAPI socktuple rows, all unsigned; the size selects the family. Only sock.ref_check may use the result; every path checks it once and releases a present reference once.
+**Constraints**: Own entry context of an xdp, sched_cls or cgroup_skb program (OPS sock.lookup), in the program body or ebpf.if / sock.ref_check arms; not in packet.check, loops, callbacks or functions. The tuple is an ebpf.record.make result whose record is exactly the ipv4 (12 B: saddr, daddr u32; sport, dport u16) or ipv6 (36 B: saddr[4], daddr[4] u32; sport, dport u16) view from the UAPI socktuple rows, all unsigned; the size selects the family. Only sock.ref_check may use the result; every path checks it once and releases a present reference once.
 **Lowering**: Unchanged in ②; ③ passes the record.make stack slot without a copy, the declared record size, the UAPI sklookupnetns current_netns value and flags 0. Requirements carry the existing helper rows.
 **Evidence**: Out of scope — no release F row yet; static checks cover it, and a separate run covers it in a VM as root with BPF_PROG_TEST_RUN on 4 kernels (7.3.1, 7.1.8, 6.12.111, 6.6.157), matching an independent C oracle on every cell.
-**Unsupported**: skc_lookup_tcp, other netns values, nonzero flags, field reads of the socket, cgroup_skb / sk_skb and other kinds.
+**Unsupported**: skc_lookup_tcp, other netns values, nonzero flags, field reads of the socket, sk_skb and other kinds.
 
 #### Operands:
 
@@ -7891,10 +8448,10 @@ operation ::= `ebpf.sock.lookup_udp` $ctx `,` $tuple attr-dict `:` type($ctx) `,
 
 **Stage**: ① Input
 **Meaning**: Calls sk_lookup_udp(ctx, tuple, size, BPF_F_CURRENT_NETNS, 0). NULL means the helper did not return a usable full socket; the cause is not distinguishable. Even NULL must pass through sock.ref_check.
-**Constraints**: The same as ebpf.sock.lookup_tcp: own entry context of an xdp or sched_cls program (OPS sock.lookup), in the program body or ebpf.if / sock.ref_check arms, a record.make tuple that is exactly the UAPI ipv4 or ipv6 view, and the linear check / release ownership.
+**Constraints**: The same as ebpf.sock.lookup_tcp: own entry context of an xdp, sched_cls or cgroup_skb program (OPS sock.lookup), in the program body or ebpf.if / sock.ref_check arms, a record.make tuple that is exactly the UAPI ipv4 or ipv6 view, and the linear check / release ownership.
 **Lowering**: Unchanged in ②; ③ passes the record.make stack slot without a copy, the declared record size, the UAPI sklookupnetns current_netns value and flags 0. Requirements carry the existing helper rows.
 **Evidence**: Out of scope — no release F row yet; static checks cover it, and a separate run covers it in a VM as root with BPF_PROG_TEST_RUN on 4 kernels (7.3.1, 7.1.8, 6.12.111, 6.6.157), matching an independent C oracle on every cell.
-**Unsupported**: Other netns values, nonzero flags, field reads of the socket, cgroup_skb / sk_skb and other kinds.
+**Unsupported**: Other netns values, nonzero flags, field reads of the socket, sk_skb and other kinds.
 
 #### Operands:
 
@@ -8061,13 +8618,13 @@ operation ::= `ebpf.sock.skc_lookup_tcp` $ctx `,` $tuple attr-dict `:` type($ctx
 
 **Meaning**: Calls skc_lookup_tcp(ctx, tuple, size, BPF_F_CURRENT_NETNS, 0). The kernel result is PTR_TO_SOCK_COMMON (`RET_PTR_TO_SOCK_COMMON_OR_NULL`), not PTR_TO_SOCKET: unlike sock.lookup_tcp it returns a TCP_TIME_WAIT minisock (sock.lookup_tcp converts through sk_to_full_sk and gets NULL); a TCP_NEW_SYN_RECV request socket is returned as is (sock.lookup_tcp gets its rsk_listener). NULL means no socket was found; the cause is not distinguishable. Even NULL must pass through sock.ref_check.
 
-**Constraints**: The same as ebpf.sock.lookup_tcp: own entry context of an xdp or sched_cls program (OPS sock.lookup), program body or ebpf.if / sock.ref_check arms, a record.make tuple that is exactly the UAPI ipv4 or ipv6 view, the linear check / release ownership. The result type is the shared !ebpf.sock_ref_or_null, so the only use of a present reference is sock.release (bpf_sk_release takes PTR_TO_SOCK_COMMON | OBJ_RELEASE on the four kernels); there are no socket field reads. The result cannot reach sk.assign (sk_lookup kind only, which has no sock.lookup).
+**Constraints**: The same as ebpf.sock.lookup_tcp: own entry context of an xdp, sched_cls or cgroup_skb program (OPS sock.lookup), program body or ebpf.if / sock.ref_check arms, a record.make tuple that is exactly the UAPI ipv4 or ipv6 view, the linear check / release ownership. The result type is the shared !ebpf.sock_ref_or_null, so a present reference is used by sock.release (bpf_sk_release takes PTR_TO_SOCK_COMMON | OBJ_RELEASE on the four kernels) and, before it, by the socket casts and ids (ebpf.sk.fullsock, ebpf.sk.to_tcp, ebpf.sk.cgroup_id and the others); there are no direct socket field reads. The result cannot reach sk.assign (sk_lookup kind only, which has no sock.lookup).
 
 **Lowering**: Unchanged in ②; ③ passes the record.make stack slot without a copy, the declared record size, the UAPI sklookupnetns current_netns value and flags 0 to helper skc_lookup_tcp. Requirements carry the existing helper rows.
 
 **Evidence**: Out of scope — no release F row yet; static checks cover it, and it was also run in a VM as root with BPF_PROG_TEST_RUN on 4 kernels (7.3.1, 7.1.8, 6.12.111, 6.6.157): skc_lookup_tcp returns a TIME_WAIT minisock where sk_lookup_tcp returns NULL, the other cells agree, and C and MLIR match on every cell.
 
-**Unsupported**: Field reads of the socket (a future P that adds them must split the type), other netns values, nonzero flags, cgroup_skb / sk_skb / cgroup_sock_addr kinds, and SYN_RECV behaviour is unmeasured.
+**Unsupported**: Field reads of the socket (a future P that adds them must split the type), other netns values, nonzero flags, sk_skb / cgroup_sock_addr kinds, and SYN_RECV behaviour is unmeasured.
 
 #### Operands:
 
@@ -8081,6 +8638,75 @@ operation ::= `ebpf.sock.skc_lookup_tcp` $ctx `,` $tuple attr-dict `:` type($ctx
 | Result | Description |
 | :----: | ----------- |
 | `result` | an owned nullable socket reference acquired from a socket map or a socket lookup helper |
+
+
+
+### `ebpf.sock_addr.bind4` (ebpf::SockAddrBind4Op)
+
+_Bind the socket of a cgroup_sock_addr connect4 program to an IPv4 address and port, returning raw bpf_bind status_
+
+Syntax:
+
+```
+operation ::= `ebpf.sock_addr.bind4` $ctx `,` $addr `,` $port attr-dict `:` type($ctx) `,` type($addr) `,` type($port) `->` type($status)
+```
+
+**Stage**: ① Input
+**Meaning**: Raw i64 status of bind(ctx, &sin, sizeof(struct sockaddr_in)) before the connect: 0 or a negative errno (for example -EADDRNOTAVAIL for a non-local address, -EACCES for a privileged port without CAP_NET_BIND_SERVICE). Port 0 binds the address only; the kernel picks the port at connect. The call is made when the status is unused.
+**Constraints**: Own cgroup_sock_addr entry context (OPS `sock_addr.bind`) of a program at connect4, written or omitted (the omitted attach is connect4), outside loops, static functions and helper callbacks. `addr` is the `sin_addr` bit pattern, the same bits as the `user_ip4` field (network byte order as stored). `port` is the i16 `sin_port` bit pattern (network byte order as stored); a program that starts from the i32 `user_port` field converts it with `arith.trunci`. Other operand types are rejected by the op's type.
+**Lowering**: Stage ③ zeroes a `struct sockaddr_in` stack slot of the UAPI size, stores AF_INET (2 bytes), the port (2 bytes) and the address (4 bytes) at the generated UAPI member offsets, and calls helper bind once with that size. Requirements carry the existing helper row.
+**Evidence**: Out of scope — no release F row yet; static checks only so far, the kernel differential is pending.
+**Unsupported**: connect6 and every other attach (use `sock_addr.bind6` at connect6), an IPv6 address, non-i32 addresses, non-i16 ports, a caller-chosen address length.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+| `addr` | 32-bit signless integer |
+| `port` | 16-bit signless integer |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+
+
+
+### `ebpf.sock_addr.bind6` (ebpf::SockAddrBind6Op)
+
+_Bind the socket of a cgroup_sock_addr connect6 program to an IPv6 address and port, returning raw bpf_bind status_
+
+Syntax:
+
+```
+operation ::= `ebpf.sock_addr.bind6` $ctx `,` $a0 `,` $a1 `,` $a2 `,` $a3 `,` $port attr-dict `:` type($ctx) `,` type($a0) `,` type($a1) `,` type($a2) `,` type($a3) `,` type($port) `->` type($status)
+```
+
+**Stage**: ① Input
+**Meaning**: Raw i64 status of bind(ctx, &sin6, sizeof(struct sockaddr_in6)) before the connect: 0 or a negative errno. Port 0 binds the address only. The call is made when the status is unused.
+**Constraints**: Own cgroup_sock_addr entry context (OPS `sock_addr.bind`) of a program with an explicit `attach "connect6"`, outside loops, static functions and helper callbacks. `a0`..`a3` are the four `sin6_addr` words, the same bits as `user_ip6[0..3]`. `port` is the i16 `sin6_port` bit pattern (network byte order as stored); a program that starts from the i32 `user_port` field converts it with `arith.trunci`. Other operand types are rejected by the op's type.
+**Lowering**: Stage ③ zeroes a `struct sockaddr_in6` stack slot of the UAPI size (so `sin6_flowinfo` and `sin6_scope_id` are 0), stores AF_INET6 (2 bytes), the port (2 bytes) and the four address words (4 bytes each) at the generated UAPI member offsets, and calls helper bind once with that size. Requirements carry the existing helper row.
+**Evidence**: Out of scope — no release F row yet; static checks only so far, the kernel differential is pending.
+**Unsupported**: connect4 and every other attach (use `sock_addr.bind4` at connect4), IPv4 addresses, a flow label or scope id, non-i32 words, non-i16 ports.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+| `a0` | 32-bit signless integer |
+| `a1` | 32-bit signless integer |
+| `a2` | 32-bit signless integer |
+| `a3` | 32-bit signless integer |
+| `port` | 16-bit signless integer |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
 
 
 
@@ -8125,7 +8751,7 @@ operation ::= `ebpf.sock_addr.getsockopt` $ctx $option attr-dict `:` type($ctx) 
 
 ### `ebpf.sock_addr.set_sun_path` (ebpf::SockAddrSetSunPathOp)
 
-_Replace an own Unix-connect entry's sun_path with fixed bytes_
+_Replace the address of an own unix sock_addr entry with fixed bytes_
 
 Syntax:
 
@@ -8137,13 +8763,13 @@ operation ::= `ebpf.sock_addr.set_sun_path` $ctx $literal attr-dict `:` type($ct
 
 **Meaning**: bpf_sock_addr_set_sun_path synchronously copies a literal. i32 status is 0 on success or negative errno. No NUL append or strlen.
 
-**Constraints**: Own entry ctx of cgroup_sock_addr / connect_unix, literal 1..108 bytes only. Rejects static functions / loops / callbacks, variable buffers / lengths, and pointer escape. Permission verdict and status are independent.
+**Constraints**: Own entry ctx of cgroup_sock_addr at a unix attach (connect_unix, sendmsg_unix, recvmsg_unix, getpeername_unix or getsockname_unix), literal 1..108 bytes only. Rejects static functions / loops / callbacks, variable buffers / lengths, and pointer escape. Permission verdict and status are independent.
 
 **Lowering**: Initializes entry-stack bytes, then calls internal bpf_cast_to_kern_ctx and extern kfunc bpf_sock_addr_set_sun_path. Borrowed kernel ctx stays inside the op; no public pointer type. Prototype / program type come from generated UAPI; requirements use existing kfunc signature rows. Unix profile remains Unknown.
 
-**Evidence**: F73. 7.1.8 root, own AF_UNIX/SOCK_DGRAM connect_unix: 20 normal C/compiler arms match, including 1 / 108 bytes, abstract paths, embedded NUL; two distinct mutations (destination / deny→allow), zero cleanup residue. Older kernels / actual non-root are unmeasured.
+**Evidence**: F73. 7.1.8 root, own AF_UNIX/SOCK_DGRAM connect_unix: 20 normal C/compiler arms match, including 1 / 108 bytes, abstract paths, embedded NUL; two distinct mutations (destination / deny→allow), zero cleanup residue. Older kernels / actual non-root are unmeasured. sendmsg_unix, recvmsg_unix, getpeername_unix and getsockname_unix: static checks only so far; the kernel differential is pending.
 
-**Unsupported**: Other Unix attach types, SOCK_STREAM, dynamic buffers, existing host paths / sockets, older kernels. Experiment pathnames are relative to own private tmpfs; abstract names use own fresh netns.
+**Unsupported**: Inet attaches (the kfunc returns -EINVAL there), SOCK_STREAM at connect_unix, dynamic buffers, existing host paths / sockets, older kernels. Experiment pathnames are relative to own private tmpfs; abstract names use own fresh netns.
 
 #### Attributes:
 
@@ -8276,6 +8902,92 @@ operation ::= `ebpf.sock_ops.getsockopt` $ctx $option attr-dict `:` type($ctx) `
 
 
 
+### `ebpf.sock_ops.load_hdr_opt` (ebpf::SockOpsLoadHdrOptOp)
+
+_Search the TCP header options by kind (and magic) and copy the found option (load_hdr_opt)_
+
+**Stage**: ① Input
+**Meaning**: Searches the current segment's TCP options (or, with `syn`, the saved SYN's) for kind K, or for kind 253 / 254 with a 16- or 32-bit magic, and copies the found option's first `min(option length, N)` bytes into a fresh `!ebpf.opt_buf<N>`. The raw i64 status is one of:
+- the option's length;
+- `-ENOSPC` when it is longer than N (the first N bytes are copied);
+- `-ENOMSG` when no option matches;
+- `-ENOENT` with `syn` when no SYN was saved;
+- `-EPERM` without `syn` in the header-option length callback or without a segment;
+- `-EFAULT` for a malformed option list;
+- `-EINVAL`;
+- on 7.x kernels, `-EOPNOTSUPP` outside the TCP callbacks that hold the socket lock (unmeasured).
+
+The buffer is zeroed, then the key is written, then the helper copies over it. Bytes it does not copy keep their zero or key value, so every byte is defined on every status. The key is `{K, 0}` for a plain kind, `{K, 4, M >> 8, M}` for `magic16 M`, and `{K, 6, M >> 24, M >> 16, M >> 8, M}` for `magic32 M`, in network byte order.
+**Constraints**: Own sock_ops entry context (OPS `sock_ops.hdr_opt`), outside loops, static functions and helper callbacks. `kind K` is 2..255. A plain K (not 253 / 254) takes no magic; K = 253 or 254 requires a magic, written with its width: `magic16 M` (0 <= M <= 0xffff) or `magic32 M` (0 <= M <= 0xffffffff). The width is never inferred from the value, and the printer writes `magic16 0x%04x` / `magic32 0x%08x`. In the generic form the attributes are `kind` (i32), `magic_width` (0, 2 or 4) and `magic` (i64). `len N` is 2..40 and at least the key length (2, 4 or 6). **Effect**: reads `ebpf.sock_ops_hdr` and writes its own buffer (resource `ebpf.sock_ops_opt_buf`, which no op reads), so it is never moved across a store or reservation, never merged with another load, and **always kept**, even when both results are unused. It is not Pure.
+**Lowering**: Stage ③ writes N zero bytes and the key into a dedicated entry-block `alloca [N x i8]` (align 8), then calls helper load_hdr_opt with the context, the buffer, the constant N and flags 0, or the UAPI table's `loadhdroptflag tcp_syn` with `syn`.
+**Evidence**: Out of scope — no release F row yet; static checks (lit, the byte image compared with clang's lowering of the same C) cover it, and a separate run covers it in VMs on 4 kernels against an independent C oracle over IPv4 loopback TCP.
+**Unsupported**: A run-time key or length, magics of other widths, syncookies and Fast Open (unmeasured), packet reads through `skb_data`.
+
+Interfaces: `MemoryEffectOpInterface (MemoryEffectOpInterface)`
+
+Effects: `MemoryEffects::Effect{MemoryEffects::Read on ::mlir::ebpf::SockOpsHdrResource, MemoryEffects::Write on ::mlir::ebpf::SockOpsOptBufResource}`
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>kind</code></td><td>::mlir::IntegerAttr</td><td>32-bit signless integer attribute</td></tr>
+<tr><td><code>magic_width</code></td><td>::mlir::IntegerAttr</td><td>32-bit signless integer attribute</td></tr>
+<tr><td><code>magic</code></td><td>::mlir::IntegerAttr</td><td>64-bit signless integer attribute</td></tr>
+<tr><td><code>syn</code></td><td>::mlir::UnitAttr</td><td>unit attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+| `buf` | the N-byte buffer a sock_ops TCP header-option search fills |
+
+
+
+### `ebpf.sock_ops.reserve_hdr_opt` (ebpf::SockOpsReserveHdrOptOp)
+
+_Reserve TCP header-option space in the header-option length callback (reserve_hdr_opt)_
+
+Syntax:
+
+```
+operation ::= `ebpf.sock_ops.reserve_hdr_opt` $ctx `,` $len attr-dict `:` type($ctx) `,` type($len) `->` type($status)
+```
+
+**Stage**: ① Input
+**Meaning**: Raw i64 status of reserve_hdr_opt(ctx, len, 0): 0, or `-ENOSPC` when `len` exceeds the space left, `-EINVAL` when `len < 2`, and `-EPERM` outside the header-option length callback (`BPF_SOCK_OPS_HDR_OPT_LEN_CB`, 14). The kernel rounds the total reservation up to 4 bytes. The write callback (15) runs on a segment only when something was reserved for it. The compiler does not know which callback runs (`op` is a run-time value), so a call in the wrong callback is the kernel's `-EPERM`, not a compile error.
+**Constraints**: Own sock_ops entry context (OPS `sock_ops.hdr_opt`), outside loops, static functions and helper callbacks. `len` is any i32 value. **Effect**: writes the header-option resource `ebpf.sock_ops_hdr`, so a later load is never moved before it or merged with an earlier one; the call is kept when the status is unused.
+**Lowering**: Call helper reserve_hdr_opt with the context, the zero-extended length and flags 0 (the only value the kernel accepts).
+**Evidence**: Out of scope — no release F row yet; static checks cover it, and a separate run covers it in VMs on 4 kernels (7.3.1, 7.1.8, 6.12.111, 6.6.157) against an independent C oracle over IPv4 loopback TCP.
+**Unsupported**: Other kinds, other flags, syncookie and Fast Open paths (unmeasured).
+
+Interfaces: `MemoryEffectOpInterface (MemoryEffectOpInterface)`
+
+Effects: `MemoryEffects::Effect{MemoryEffects::Write on ::mlir::ebpf::SockOpsHdrResource}`
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+| `len` | 32-bit signless integer |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+
+
+
 ### `ebpf.sock_ops.setsockopt` (ebpf::SockOpsSetsockoptOp)
 
 _Set an integer socket option from a sock_ops program, returning raw bpf_setsockopt status_
@@ -8338,6 +9050,55 @@ operation ::= `ebpf.sock_ops.setsockopt_name` $ctx $option `name` $literal attr-
 <tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
 <tr><td><code>option</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
 <tr><td><code>literal</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+
+
+
+### `ebpf.sock_ops.store_hdr_opt` (ebpf::SockOpsStoreHdrOptOp)
+
+_Write one literal TCP option in the header-option write callback (store_hdr_opt)_
+
+Syntax:
+
+```
+operation ::= `ebpf.sock_ops.store_hdr_opt` $ctx `,` $option attr-dict `:` type($ctx) `->` type($status)
+```
+
+**Stage**: ① Input
+**Meaning**: Raw i64 status of store_hdr_opt(ctx, &option, L, 0), where the option is the literal's L bytes. The status is one of:
+- 0;
+- `-EPERM` outside the write callback (`BPF_SOCK_OPS_WRITE_HDR_OPT_CB`, 15);
+- `-ENOSPC` when the reserved space left is shorter than the option, or the options already end with EOL. The space is checked before the duplicate search;
+- `-EEXIST` when an option of the same kind is already in the segment (for kinds 253 / 254, the same kind and the same first two magic bytes), among the kernel's own options and the program's earlier stores;
+- `-EINVAL`.
+
+A successful store appends the option, and a later load in the same callback finds it.
+**Constraints**: Own sock_ops entry context (OPS `sock_ops.hdr_opt`), outside loops, static functions and helper callbacks. The literal is 2..40 bytes, and its length byte (byte 1) equals its length. This is stricter than the kernel's `byte[1] <= len` rule, so the literal is exactly one whole option. Its kind (byte 0) is not 0 (EOL) or 1 (NOP); kinds 253 and 254 (experimental, RFC 6994) need at least 4 bytes. **Effect**: writes `ebpf.sock_ops_hdr`; the call is kept when the status is unused. Helper store_hdr_opt is in the UAPI table's packet-invalidating set, so the op is a packet-invalidating op in the effect table (sock_ops has no packet ops, so nothing is invalidated in practice).
+**Lowering**: Stage ③ writes the literal into a dedicated entry-block `alloca [L x i8]` (align 8), then calls helper store_hdr_opt with the context, the buffer, the constant L and flags 0.
+**Evidence**: Out of scope — no release F row yet; static checks (lit, the byte image compared with clang's lowering of the same C) cover it, and a separate run covers it in VMs on 4 kernels against an independent C oracle over IPv4 loopback TCP.
+**Unsupported**: A computed option, several options in one call, other kinds.
+
+Interfaces: `MemoryEffectOpInterface (MemoryEffectOpInterface)`
+
+Effects: `MemoryEffects::Effect{MemoryEffects::Write on ::mlir::ebpf::SockOpsHdrResource}`
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>option</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
 </table>
 
 #### Operands:
@@ -8614,6 +9375,49 @@ operation ::= `ebpf.str.snprintf` $reservation $field `,` $format `(` $args `)` 
 
 
 
+### `ebpf.str_buf.eq` (ebpf::StrBufEqOp)
+
+_Compare a sysctl string buffer with a constant string_
+
+Syntax:
+
+```
+operation ::= `ebpf.str_buf.eq` $buf `,` $literal attr-dict `:` type($buf)
+```
+
+**Stage**: ① Input
+
+**Meaning**: True when the buffer's first L + 1 bytes are the literal's L bytes followed by a NUL, that is when the buffer holds exactly the literal as a string. `""` tests for an empty string. The compare reads only bytes 0..L.
+
+**Constraints**: The literal is 0..N − 1 bytes with no NUL (a longer one could never match). The buffer must come from ebpf.sysctl.get_name / get_current_value / get_new_value, directly or through ebpf.if / ebpf.ref.check / ebpf.kptr.check / ebpf.kref.check yields, every arm included (provenance — these producers define all N bytes); the check runs before the place check. A program whose kind's OPS permits str_buf.read (cgroup_sysctl), with the `!ebpf.str_buf` place and boundary rules.
+
+**Lowering**: Stage ③ L + 1 one-byte loads from the buffer, each compared with the expected byte, the results combined with `and` into one i1. No helper.
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+
+**Unsupported**: Prefix, suffix and case-insensitive compares, compares of two buffers, run-time literals, buffers from ebpf.str_buf.literal or ebpf.kernel.read_str_buf.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>literal</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `buf` | a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `result` | 1-bit signless integer |
+
+
+
 ### `ebpf.str_buf.literal` (ebpf::StrBufLiteralOp)
 
 _A stack string buffer holding a literal, for a sched_ext dump's %s_
@@ -8647,7 +9451,97 @@ operation ::= `ebpf.str_buf.literal` $literal attr-dict `:` type($buf)
 
 | Result | Description |
 | :----: | ----------- |
-| `buf` | a NUL-terminated N-byte stack string snapshot, passed only to a sched_ext dump's %s |
+| `buf` | a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
+
+
+
+### `ebpf.str_buf.strtol` (ebpf::StrBufStrtolOp)
+
+_Parse a signed integer from a sysctl string buffer at a constant offset with bpf_strtol_
+
+Syntax:
+
+```
+operation ::= `ebpf.str_buf.strtol` $buf `[` $offset `]` `base` $base attr-dict `:` type($buf) `->` type($status) `,` type($value)
+```
+
+**Stage**: ① Input
+
+**Meaning**: Calls bpf_strtol once on the buffer's bytes from the offset to its end. The first result is the raw i64 status: the number of bytes consumed (leading whitespace and a sign included) or a negative errno (`-EINVAL` when nothing parses or, for strtoul, the number is negative; `-ERANGE` on overflow). The second is the parsed value, 0 on an error (the kernel stores 0 before parsing). The kernel skips leading whitespace and parses at most 63 bytes. The parse reads the buffer's bytes as they are: an offset past the copied bytes reads the zero padding and gives `-EINVAL` and 0, and an offset past a NUL inside a written value reads that value's bytes after the NUL. No byte is assumed from the position of a NUL.
+
+**Constraints**: `[off]` is a constant 0 <= off < N. `base` is 0, 8, 10 or 16 (the kernel's accepted bases; any other value or flag bit is `-EINVAL` — a kernel contract outside the UAPI header). The buffer's provenance, kind, place and boundary rules are those of ebpf.str_buf.eq.
+
+**Lowering**: Stage ③ a dedicated entry-block 8-byte result slot, then bpfabi.helper_call strtol (buffer + off, constant N − off, base, slot), then one 8-byte load of the slot; stage ④ helper 105. Even unused results keep the call.
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+
+**Unsupported**: A run-time offset (it needs a privileged loader on the supported kernels), other buffers, other bases.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>offset</code></td><td>::mlir::IntegerAttr</td><td>64-bit signless integer attribute</td></tr>
+<tr><td><code>base</code></td><td>::mlir::IntegerAttr</td><td>64-bit signless integer attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `buf` | a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+| `value` | 64-bit signless integer |
+
+
+
+### `ebpf.str_buf.strtoul` (ebpf::StrBufStrtoulOp)
+
+_Parse an unsigned integer from a sysctl string buffer at a constant offset with bpf_strtoul_
+
+Syntax:
+
+```
+operation ::= `ebpf.str_buf.strtoul` $buf `[` $offset `]` `base` $base attr-dict `:` type($buf) `->` type($status) `,` type($value)
+```
+
+**Stage**: ① Input
+
+**Meaning**: Calls bpf_strtoul once on the buffer's bytes from the offset to its end. The first result is the raw i64 status: the number of bytes consumed (leading whitespace and a sign included) or a negative errno (`-EINVAL` when nothing parses or, for strtoul, the number is negative; `-ERANGE` on overflow). The second is the parsed value, 0 on an error (the kernel stores 0 before parsing). The kernel skips leading whitespace and parses at most 63 bytes. The parse reads the buffer's bytes as they are: an offset past the copied bytes reads the zero padding and gives `-EINVAL` and 0, and an offset past a NUL inside a written value reads that value's bytes after the NUL. No byte is assumed from the position of a NUL.
+
+**Constraints**: `[off]` is a constant 0 <= off < N. `base` is 0, 8, 10 or 16 (the kernel's accepted bases; any other value or flag bit is `-EINVAL` — a kernel contract outside the UAPI header). The buffer's provenance, kind, place and boundary rules are those of ebpf.str_buf.eq.
+
+**Lowering**: Stage ③ a dedicated entry-block 8-byte result slot, then bpfabi.helper_call strtoul (buffer + off, constant N − off, base, slot), then one 8-byte load of the slot; stage ④ helper 106. Even unused results keep the call.
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+
+**Unsupported**: A run-time offset (it needs a privileged loader on the supported kernels), other buffers, other bases.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>offset</code></td><td>::mlir::IntegerAttr</td><td>64-bit signless integer attribute</td></tr>
+<tr><td><code>base</code></td><td>::mlir::IntegerAttr</td><td>64-bit signless integer attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `buf` | a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+| `value` | 64-bit signless integer |
 
 
 
@@ -8729,6 +9623,124 @@ operation ::= `ebpf.sys.close` $ctx `,` $fd attr-dict `:` type($ctx) `->` type($
 | Result | Description |
 | :----: | ----------- |
 | `status` | 64-bit signless integer |
+
+
+
+### `ebpf.sysctl.get_current_value` (ebpf::SysctlGetCurrentValueOp)
+
+_Copy the accessed sysctl's current value text into a fresh string buffer and return raw status_
+
+Syntax:
+
+```
+operation ::= `ebpf.sysctl.get_current_value` $ctx attr-dict `:` type($ctx) `->` type($status) `,` type($buf)
+```
+
+**Stage**: ① Input
+
+**Meaning**: Calls bpf_sysctl_get_current_value once into a fresh `!ebpf.str_buf<N>`. The value is the text the sysctl's own read handler produces, including its trailing newline (`"64\n"`). The raw i64 status is the value's length when it fits with a NUL (the rest of the buffer is zeroed), `-E2BIG` when it does not (the buffer holds the first N − 1 bytes and a NUL), or `-EINVAL` when there is no value (the whole buffer is zeroed). All N bytes are defined: every byte of the source as copied (NULs inside it included; on `-E2BIG` the first N − 1 bytes, with byte N − 1 overwritten by a NUL), then zeros after the copied length. The bytes after a NUL inside the source are the source's, not zeros.
+
+**Constraints**: As ebpf.sysctl.get_name.
+
+**Lowering**: Stage ③ a dedicated entry-block `alloca [N x i8]` (align 8, no lifetime markers), all N bytes written with zeros, then bpfabi.helper_call sysctl_get_current_value (ctx, buffer, constant N); stage ④ helper 102. The kernel also zeroes the bytes after the copied length; the compiler's zero fill keeps all N bytes defined without relying on that. Even an unused status keeps the call.
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+
+**Unsupported**: Buffers longer than 64 bytes (a longer value truncates with `-E2BIG`), a run-time size, the file position.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+| `buf` | a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
+
+
+
+### `ebpf.sysctl.get_name` (ebpf::SysctlGetNameOp)
+
+_Copy the accessed sysctl's name into a fresh string buffer and return raw status_
+
+Syntax:
+
+```
+operation ::= `ebpf.sysctl.get_name` $ctx (`base` $base^)? attr-dict `:` type($ctx) `->` type($status) `,` type($buf)
+```
+
+**Stage**: ① Input
+
+**Meaning**: Calls bpf_sysctl_get_name once into a fresh `!ebpf.str_buf<N>`. Without `base` the name is the full path below /proc/sys (`net/ipv4/ip_default_ttl`); with `base` it is the last component (`ip_default_ttl`, UAPI BPF_F_SYSCTL_BASE_NAME). The raw i64 status is the name's length without the NUL, or `-E2BIG` when the name and its NUL do not fit (the buffer then holds a NUL-terminated truncated copy). All N bytes are defined: the copied name and its NUL, then the compiler's zero fill (strscpy copies nothing after the NUL).
+
+**Constraints**: 1 <= N <= 64. The program's own entry ctx of a kind whose OPS permits sysctl.read (cgroup_sysctl), in the program body or its ebpf.if / ebpf.ref.check / ebpf.kptr.check / ebpf.kref.check regions only (no loop, func, helper callback or other region). Uses follow `!ebpf.str_buf`.
+
+**Lowering**: Stage ③ a dedicated entry-block `alloca [N x i8]` (align 8, no lifetime markers), all N bytes written with zeros, then bpfabi.helper_call sysctl_get_name (ctx, buffer, constant N, flags 0 or the UAPI table's base_name value); stage ④ helper 101. The zero fill is required: the helper's buffer argument is not uninitialised memory in any supported kernel, so the verifier refuses an unwritten buffer from a loader without CAP_PERFMON (a CAP_PERFMON loader's uninit-stack allowance accepts it; the fill is required either way for the defined bytes). The fill also makes the bytes after the NUL defined, which the helper (strscpy) leaves untouched. Even an unused status keeps the call.
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+
+**Unsupported**: Other flag bits (the kernel ignores them), buffers longer than 64 bytes, a run-time size.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>base</code></td><td>::mlir::UnitAttr</td><td>unit attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+| `buf` | a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
+
+
+
+### `ebpf.sysctl.get_new_value` (ebpf::SysctlGetNewValueOp)
+
+_Copy the value being written to the accessed sysctl into a fresh string buffer and return raw status_
+
+Syntax:
+
+```
+operation ::= `ebpf.sysctl.get_new_value` $ctx attr-dict `:` type($ctx) `->` type($status) `,` type($buf)
+```
+
+**Stage**: ① Input
+
+**Meaning**: Calls bpf_sysctl_get_new_value once into a fresh `!ebpf.str_buf<N>`. The value is the writer's bytes as written (`echo 100` gives `"100\n"`, `printf 100` gives `"100"`). The raw i64 status is as ebpf.sysctl.get_current_value; on a read (no new value) it is `-EINVAL` with the whole buffer zeroed. All N bytes are defined as for ebpf.sysctl.get_current_value: the writer's bytes as copied, NULs inside them included (a write of the bytes `7`, NUL, `1`, `2`, `3` gives exactly those five bytes, then zeros), then zeros after the copied length.
+
+**Constraints**: As ebpf.sysctl.get_name.
+
+**Lowering**: Stage ③ a dedicated entry-block `alloca [N x i8]` (align 8, no lifetime markers), all N bytes written with zeros, then bpfabi.helper_call sysctl_get_new_value (ctx, buffer, constant N); stage ④ helper 103. Even an unused status keeps the call.
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+
+**Unsupported**: Buffers longer than 64 bytes, a run-time size, the file position. A value replaced by ebpf.sysctl.set_new_value earlier in the same program is not covered.
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+| `buf` | a NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value |
 
 
 
@@ -10703,7 +11715,7 @@ operation ::= `ebpf.yield` ($results^ `:` type($results))? attr-dict
 
 **Unsupported**: Borrow / reservation / window / element escape. ebpf.if uses if.yield; ebpf.loop uses loop.yield.
 
-Traits: `HasParent<RefCheckOp, RingbufIfReservedOp, RefIndexOp, PacketCheckOp, MetaCheckOp, ArenaCheckOp, ArenaAllocOp, SpinRegionOp, KPtrCheckOp, KRefCheckOp, SockRefCheckOp, RcuRegionOp, KsymPerCpuLoadOp>`, `Terminator`
+Traits: `HasParent<RefCheckOp, RingbufIfReservedOp, RefIndexOp, PacketCheckOp, MetaCheckOp, ArenaCheckOp, ArenaAllocOp, SpinRegionOp, KPtrCheckOp, KRefCheckOp, SockRefCheckOp, SkCheckOp, RcuRegionOp, KsymPerCpuLoadOp>`, `Terminator`
 
 #### Operands:
 

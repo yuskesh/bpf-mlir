@@ -1,0 +1,68 @@
+{
+  "records": {
+    "user_exit_info": {
+      "size": 1168,
+      "members": [
+        {
+          "name": "kind",
+          "offset": 0,
+          "type": "i32"
+        },
+        {
+          "name": "exit_cpu",
+          "offset": 4,
+          "type": "i32"
+        },
+        {
+          "name": "exit_code",
+          "offset": 8,
+          "type": "i64"
+        },
+        {
+          "name": "reason",
+          "offset": 16,
+          "type": "[128]i8"
+        },
+        {
+          "name": "msg",
+          "offset": 144,
+          "type": "[1024]i8"
+        }
+      ]
+    }
+  },
+  "globals": [
+    {
+      "name": "fifo_sched",
+      "section": "rodata",
+      "type": "u8"
+    },
+    {
+      "name": "vtime_now",
+      "section": "bss",
+      "type": "u64"
+    },
+    {
+      "name": "uei",
+      "section": "data",
+      "type": "u64",
+      "record": "user_exit_info"
+    }
+  ],
+  "maps": [
+    {
+      "name": "simple_ops",
+      "kind": "struct_ops",
+      "key": "u32",
+      "value": "-",
+      "max_entries": 1
+    },
+    {
+      "name": "stats",
+      "kind": "percpu_array",
+      "key": "u32",
+      "value": "u64",
+      "max_entries": 2
+    }
+  ]
+}

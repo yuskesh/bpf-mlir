@@ -44,7 +44,7 @@ using bpfmlir::CheckVerdict;
 
 namespace {
 
-bool isMaybe(Type t) { return isa<MaybeRefType, MaybeReservationType, SockRefOrNullType>(t); }
+bool isMaybe(Type t) { return isa<MaybeRefType, MaybeReservationType, SockRefOrNullType, SkOrNullType>(t); }
 bool isChecked(Type t) { return isa<BorrowedType, ReservationType, ElemType, SockRefType, ArenaWindowType, MetaWindowType>(t); }
 
 // the one block argument a meta window may be — the sole argument of the
@@ -199,24 +199,38 @@ CheckVerdict checkCheckedUses(AssumePresentOp a) {
   bool isRes = isa<ReservationType>(v.getType());
   if (isa<SockRefType>(v.getType())) {
     for (Operation *user : v.getUsers())
-      if (!isa<SockReleaseOp, SkAssignOp>(user)) { // sk.assign is non-consuming.
-        a.emitOpError() << "a checked socket reference may only be used by ebpf.sock.release or ebpf.sk.assign";
+      if (!isa<SockReleaseOp, SkAssignOp, SkFullsockOp, SkTcpSockOp, SkListenerOp, SkToTcp6Op, SkToTcpOp, SkToTcpTimewaitOp,
+               SkToTcpRequestOp, SkToUdp6Op, SkToUnixOp, SkCgroupIdOp, SkAncestorCgroupIdOp>(user)) { // non-consuming uses.
+        a.emitOpError() << "a checked socket reference may only be used by ebpf.sock.release, ebpf.sk.assign, the socket casts or the socket ids";
         return CheckVerdict::Rejected;
       }
     return CheckVerdict::Verified;
   }
 
+  // A checked borrowed socket is used only by the casts, the ids and the field reads.
+  if (isa<SkType>(v.getType())) {
+    for (Operation *user : v.getUsers())
+      if (!isa<SkFullsockOp, SkTcpSockOp, SkListenerOp, SkToTcp6Op, SkToTcpOp, SkToTcpTimewaitOp, SkToTcpRequestOp, SkToUdp6Op,
+               SkToUnixOp, SkCgroupIdOp, SkAncestorCgroupIdOp, SkFieldOp>(user)) {
+        a.emitOpError() << "a checked " << v.getType() << " may only be used by the socket casts, the socket ids and ebpf.sk.field, but it is used by '"
+                        << user->getName() << "'";
+        return CheckVerdict::Rejected;
+      }
+    return CheckVerdict::Verified;
+  }
   // Present kernel pointers may be used only by supported kernel-pointer operations.
   if (isa<KPtrType>(v.getType())) {
     // kfield.strncmp's operand origin (a trusted pointer only —  D1) is the op verifier's (KFieldStrncmpOp::verify).
     for (Operation *user : v.getUsers())
       if (!isa<KFieldLoadOp, KFieldPtrOp, KFieldCopyOp, KPtrAddrOp, KernelDPathOp, KernelReadStrOp, KernelReadStrBufOp, SeqWriteOp, KFieldStoreOp, StorageGetOp, StorageDeleteOp,
                ScxDsqInsertOp, ScxDsqInsertVtimeOp, ScxSelectCpuDflOp, ScxTaskSetDsqVtimeOp, ScxExitInfoOp, ScxTaskCpuOp, ScxTaskSetSliceOp,
-               ScxPickIdleCpuOp, KfuncCallOp, KFieldStrncmpOp>(
+               ScxPickIdleCpuOp, KfuncCallOp, KFieldStrncmpOp, SkToTcp6Op, SkToTcpOp, SkToTcpTimewaitOp, SkToTcpRequestOp, SkToUdp6Op,
+               SkToUnixOp>(
               user)) { // Includes field traversal/copy/string reads, seq_file writes, field stores, storage owners and sched_ext task kfuncs; adds kfield.strncmp.
         a.emitOpError() << "a checked " << v.getType()
                         << " may only be used by ebpf.kfield.load / ebpf.kfield.ptr / ebpf.kfield.copy / ebpf.kfield.strncmp / ebpf.kernel.read_str / ebpf.kfield.store / "
-                           "ebpf.seq.write / ebpf.storage.get / ebpf.storage.delete / the ebpf.scx.* task ops / ebpf.scx.exit_info / ebpf.kfunc.call, but it is used by '"
+                           "ebpf.seq.write / ebpf.storage.get / ebpf.storage.delete / the ebpf.scx.* task ops / ebpf.scx.exit_info / ebpf.kfunc.call / "
+                           "ebpf.sk.to_* (a socket), but it is used by '"
                         << user->getName() << "'";
         return CheckVerdict::Rejected;
       }
@@ -458,7 +472,7 @@ struct EBPFVerifyStructuredPass
         return;
       prog->walk([&](Operation *op) {
         // Remaining source-stage operations indicate wrong-stage input.
-        if (isa<SockRefCheckOp, RefCheckOp, RingbufIfReservedOp, MapAtomicAddOp, YieldOp, LoopOp, LoopYieldOp, IfOp,
+        if (isa<SockRefCheckOp, SkCheckOp, RefCheckOp, RingbufIfReservedOp, MapAtomicAddOp, YieldOp, LoopOp, LoopYieldOp, IfOp,
               IfYieldOp, BreakOp, ContinueOp, RefIndexOp, PacketCheckOp, MetaCheckOp, ArenaCheckOp, ArenaAllocOp, ArenaFreeOp, VerdictIfOp, TailCallOp, SpinRegionOp, MapForEachOp,
               MapForEachYieldOp, TaskFindVmaOp, TaskFindVmaYieldOp>(op)) { // map.for_each, task.find_vma
           op->emitOpError() << "is a stage ① op; run ebpf-expand-regions "

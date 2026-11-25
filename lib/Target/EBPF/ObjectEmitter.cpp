@@ -1909,6 +1909,18 @@ mlir::LogicalResult emitObject(mlir::ModuleOp module, const Schema &schema,
                     "requires a GPL-compatible license");
       pr.helpers.push_back({h->id, h->name.str()});
     }
+    // Accesses to kernel BTF memory (bpfabi-requirements, with reach): the
+    // kernel refuses them from a program that is not GPL-compatible
+    // (check_ptr_to_btf_access), so they are refused here with the helpers.
+    if (auto acc = req.getAs<mlir::ArrayAttr>("btf_access"); acc && !bpfmlir::isGPLCompatible(license))
+      for (mlir::Attribute a : acc) {
+        auto [opName, where] = llvm::cast<mlir::StringAttr>(a).getValue().split('\t');
+        auto [sname, field] = where.split('.');
+        diags.error("program \"" + sym + "\": " + opName.str() + (opName == "ebpf.kfield.store" ? " writes" : " reads") +
+                    " kernel struct " + sname.str() + " field " + field.str() +
+                    " and requires a GPL-compatible license (the kernel refuses access to kernel BTF memory "
+                    "from a non-GPL program)");
+      }
     if (auto ats = req.getAs<mlir::ArrayAttr>("arg_tags"))
       for (mlir::Attribute a : ats)
         pr.argTags.push_back(llvm::cast<mlir::StringAttr>(a).getValue().str());

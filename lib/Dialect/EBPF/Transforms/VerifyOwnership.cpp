@@ -540,6 +540,86 @@ struct EBPFVerifyOwnershipPass
         analyzeLinear(check, v, home, &home->front(),
                       [v](Operation *op) { return isa<SockReleaseOp>(op) && op->getOperand(0) == v; }, w);
       });
+      // The owner-lifetime rule of the socket casts. A value derived from an
+      // owned sock_ref R (a cast or sk.to_* of R, and the checked values of
+      // those) is borrowed from R: with any derived value, R's release must be
+      // an op of the top-level block of R's present region, and every op that
+      // uses a value owned by R must precede it there (itself, or its
+      // enclosing ancestor in that block). R without derived values keeps the
+      // per-path rule above. Every violating use is reported by name.
+      prog->walk([&](SockRefCheckOp check) {
+        Block *home = &check.getPresentRegion().front();
+        Value r = home->getArgument(0);
+        auto ownedByR = [&](Value v) {
+          SocketProvenance pv = socketProvenance(v);
+          return (pv.kind == SocketProvenance::Owned && pv.owner == r) || pv.kind == SocketProvenance::Unknown;
+        };
+        bool derived = llvm::any_of(r.getUsers(), [](Operation *u) {
+          return isa<SkFullsockOp, SkTcpSockOp, SkListenerOp, SkToTcp6Op, SkToTcpOp, SkToTcpTimewaitOp, SkToTcpRequestOp, SkToUdp6Op,
+                     SkToUnixOp>(u);
+        });
+        if (!derived)
+          return;
+        SockReleaseOp top;
+        check.getPresentRegion().walk([&](SockReleaseOp rel) {
+          if (rel.getPtr() != r)
+            return;
+          if (rel->getBlock() == home) {
+            if (!top)
+              top = rel;
+            return;
+          }
+          bad = true;
+          auto d = rel.emitOpError() << "releases a socket reference that has derived socket values inside a nested region; the "
+                                        "release must then be an op of the top-level block of the reference's present region";
+          d.attachNote(check.getLoc()) << "the socket reference is checked here";
+        });
+        if (!top)
+          return; // no top-level release: a nested one was reported, or the per-path rule reports the missing release.
+        check.getPresentRegion().walk([&](Operation *o) {
+          if (o == top.getOperation())
+            return;
+          bool uses = llvm::any_of(o->getOperands(), [&](Value v) { return v != r && ownedByR(v); });
+          if (!uses)
+            return;
+          Operation *anc = home->findAncestorOpInBlock(*o);
+          if (anc && anc->isBeforeInBlock(top))
+            return;
+          bad = true;
+          auto d = o->emitOpError() << "uses a socket value derived from a socket reference after that reference's ebpf.sock.release; "
+                                       "every use of a value owned by the reference must come before the release";
+          d.attachNote(top.getLoc()) << "the owning socket reference is released here";
+        });
+      });
+      // A kernel pointer cast from a socket: read only by kfield.load / copy,
+      // and by kfield.ptr only with context provenance (the walked pointer of
+      // kfield.ptr is not tied to an owner, so an owned one would lose its bound).
+      prog->walk([&](KPtrCheckOp kc) {
+        if (kc.getPresentRegion().empty() || kc.getPresentRegion().front().getNumArguments() != 1)
+          return;
+        Value k = kc.getPresentRegion().front().getArgument(0);
+        SocketProvenance pv = socketProvenance(k);
+        if (pv.kind == SocketProvenance::None)
+          return;
+        if (pv.kind == SocketProvenance::Unknown) {
+          bad = true;
+          kc.emitOpError() << "checks a kernel pointer whose socket provenance cannot be determined (its def-use chain revisits a value)";
+          return;
+        }
+        for (Operation *u : k.getUsers()) {
+          if (isa<KFieldLoadOp, KFieldCopyOp>(u))
+            continue;
+          if (isa<KFieldPtrOp>(u) && pv.kind == SocketProvenance::Context)
+            continue;
+          bad = true;
+          if (isa<KFieldPtrOp>(u))
+            u->emitOpError() << "reads a pointer field through a kernel pointer owned by a socket reference; the pointer it gives is "
+                                "not tied to the owner, so ebpf.kfield.ptr is refused on an owned socket cast (context provenance only)";
+          else
+            u->emitOpError() << "uses a kernel pointer cast from a socket; it is read only by ebpf.kfield.load / ebpf.kfield.copy "
+                                "(and ebpf.kfield.ptr with context provenance)";
+        }
+      });
 
       // Nullable kfunc acquire results require exactly one kref.check.
       // Non-nullable acquire results require exactly one release. Start

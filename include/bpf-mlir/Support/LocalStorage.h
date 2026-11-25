@@ -26,6 +26,14 @@ inline std::optional<llvm::StringRef> localStorageOwner(llvm::StringRef mapKind)
   return std::nullopt;
 }
 
+// The two attach-time cgroup storage kinds (BPF_MAP_TYPE_CGROUP_STORAGE and its
+// per-CPU form). Unlike the local storages above they have no owner pointer:
+// the value belongs to the cgroup and attach type the program was attached
+// with, and the only program operation is ebpf.cgroup_storage.get.
+inline bool isCgroupStorageMapKind(llvm::StringRef mapKind) {
+  return mapKind == "cgroup_storage" || mapKind == "percpu_cgroup_storage";
+}
+
 } // namespace bpfmlir
 
 #endif // BPF_MLIR_SUPPORT_LOCALSTORAGE_H

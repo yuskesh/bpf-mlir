@@ -295,6 +295,17 @@ void expandCtxFieldLoad(CtxFieldLoadOp op) {
   op.erase();
 }
 
+// A socket-object field: one volatile load at the fixed UAPI offset and
+// declared width (the verifier rewrites it to the kernel layout; it must be
+// neither split nor merged).
+void expandSockFieldLoad(SockFieldLoadOp op) {
+  OpBuilder b(op);
+  Value at = ctxFieldAddr(b, op.getLoc(), op.getSk(), op.getOffset());
+  Value v = LLVM::LoadOp::create(b, op.getLoc(), op.getResult().getType(), at, /*alignment=*/op.getFieldBytes(), /*isVolatile=*/true);
+  op.getResult().replaceAllUsesWith(v);
+  op.erase();
+}
+
 void expandCtxFieldStore(CtxFieldStoreOp op) {
   OpBuilder b(op);
   Value at = ctxFieldAddr(b, op.getLoc(), op.getCtx(), op.getOffset());
@@ -314,7 +325,7 @@ struct ConvertBPFABIToLLVMPass
     for (unsigned i = 0; i < tpExpected.size(); ++i) tpIndex[tpExpected[i].origin] = i;
     SmallVector<Operation *> ops;
     getOperation().walk([&](Operation *op) {
-      if (isa<HelperCallOp, CtxPacketOp, CtxMetaOp, ReturnOp, CtxArgOp, CoreFieldLoadOp, CoreFieldAddrOp, CoreExistsOp, CoreFieldOffsetOp, KprobeArgOp, CtxFieldLoadOp, CtxFieldStoreOp,
+      if (isa<HelperCallOp, CtxPacketOp, CtxMetaOp, ReturnOp, CtxArgOp, CoreFieldLoadOp, CoreFieldAddrOp, CoreExistsOp, CoreFieldOffsetOp, KprobeArgOp, CtxFieldLoadOp, CtxFieldStoreOp, SockFieldLoadOp,
               KfuncCallOp, TpBufferLoadOp, TpBufferStoreOp, CoreEnumValueOp, ArenaAddrOp>(op))
         ops.push_back(op);
     });
@@ -351,6 +362,8 @@ struct ConvertBPFABIToLLVMPass
         expandCtxFieldLoad(cl);
       else if (auto cs = dyn_cast<CtxFieldStoreOp>(op))
         expandCtxFieldStore(cs);
+      else if (auto sf = dyn_cast<SockFieldLoadOp>(op))
+        expandSockFieldLoad(sf);
       else if (auto k = dyn_cast<KprobeArgOp>(op))
         expandKprobeArg(k);
       else

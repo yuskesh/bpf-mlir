@@ -39,7 +39,7 @@ void eraseUnreachable(Region &body);
 void threadI1Joins(Region &body);
 
 bool isStageOneControl(Operation *op) {
-  return isa<RefCheckOp, KPtrCheckOp, KRefCheckOp, SockRefCheckOp, RingbufIfReservedOp, MapAtomicAddOp, scf::IfOp, LoopOp, IfOp, RefIndexOp, PacketCheckOp, MetaCheckOp, ArenaCheckOp, ArenaAllocOp, VerdictIfOp, TailCallOp, SpinRegionOp, IterNumOp, IterScxDsqOp, RcuRegionOp, KsymPerCpuLoadOp>(op);
+  return isa<RefCheckOp, KPtrCheckOp, KRefCheckOp, SockRefCheckOp, SkCheckOp, RingbufIfReservedOp, MapAtomicAddOp, scf::IfOp, LoopOp, IfOp, RefIndexOp, PacketCheckOp, MetaCheckOp, ArenaCheckOp, ArenaAllocOp, VerdictIfOp, TailCallOp, SpinRegionOp, IterNumOp, IterScxDsqOp, RcuRegionOp, KsymPerCpuLoadOp>(op);
 }
 
 class Expander {
@@ -65,6 +65,10 @@ public:
         if (failed(expandCheck(op, kc.getPtr(), kc.getPresentRegion(), kc.getAbsentRegion(), kc.getResults(), cont)))
           return failure();
       } else if (auto s = dyn_cast<SockRefCheckOp>(op)) {
+        if (failed(expandCheck(op, s.getPtr(), s.getPresentRegion(), s.getAbsentRegion(), s.getResults(), cont)))
+          return failure();
+      } else if (auto s = dyn_cast<SkCheckOp>(op)) {
+        // sk.check: the borrowed socket's present region gets the assume_present sk, as kptr.check.
         if (failed(expandCheck(op, s.getPtr(), s.getPresentRegion(), s.getAbsentRegion(), s.getResults(), cont)))
           return failure();
       } else if (auto rc2 = dyn_cast<KRefCheckOp>(op)) {

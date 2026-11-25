@@ -1,0 +1,29 @@
+{
+  "result": "map_mismatch",
+  "problems": [
+    {
+      "map": "",
+      "field": "format",
+      "declared": "the ELF BTF cannot be read for the record check: the .BTF has two structs named \"user_exit_info\" — the layout cannot be checked by name",
+      "elf": ""
+    },
+    {
+      "map": "fifo_sched",
+      "field": "format",
+      "declared": "the ELF cannot be read for the global check: the .BTF has two structs named \"user_exit_info\" — the layout cannot be checked by name",
+      "elf": ""
+    },
+    {
+      "map": "uei",
+      "field": "format",
+      "declared": "the ELF cannot be read for the global check: the .BTF has two structs named \"user_exit_info\" — the layout cannot be checked by name",
+      "elf": ""
+    },
+    {
+      "map": "vtime_now",
+      "field": "format",
+      "declared": "the ELF cannot be read for the global check: the .BTF has two structs named \"user_exit_info\" — the layout cannot be checked by name",
+      "elf": ""
+    }
+  ]
+}

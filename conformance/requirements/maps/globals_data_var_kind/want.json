@@ -1,0 +1,11 @@
+{
+  "result": "map_mismatch",
+  "problems": [
+    {
+      "map": "uei",
+      "field": "global",
+      "declared": "data record:user_exit_info",
+      "elf": "global uei: the VAR type (kind 1) is not STRUCT"
+    }
+  ]
+}

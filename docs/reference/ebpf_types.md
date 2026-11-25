@@ -357,7 +357,9 @@ Uses include map operations, redirect_map, tail_call, stack.kernel_id, perf.outp
 
 Keyless queue/stack/bloom_filter maps use MLIR `none` as their key type, for example `!ebpf.map<"queue", none, i32>`, and support only map.push/pop/peek and bloom.peek.
 
-**Unsupported**: deprecated cgroup_storage/percpu_cgroup_storage and their *_deprecated aliases are deliberately rejected with a diagnostic suggesting cgrp_storage. The kernel alternative for per-CPU storage uses a local per-CPU kptr, which this compiler does not support. insn_array is not a user-declared map: libbpf creates it from ELF .jumptables for a program. It has no ordinary-array replacement. Schema and map/storage operations reject it as loader-generated. RejectedMapKinds.def records these reasons and optional replacements.
+The attach-time cgroup storage kinds cgroup_storage / percpu_cgroup_storage take a u64 key or a 16-byte record key (u64 at 0, u32 at 8) and are used only by ebpf.cgroup_storage.get.
+
+**Unsupported**: the UAPI alias spellings cgroup_storage_deprecated / percpu_cgroup_storage_deprecated are rejected by name, pointing at the plain spelling of the same map type. insn_array is not a user-declared map: libbpf creates it from ELF .jumptables for a program. It has no ordinary-array replacement. Schema and map/storage operations reject it as loader-generated. RejectedMapKinds.def records these reasons and optional replacements.
 
 **Evidence**: F01, F04, F51, F52, F59, F60. The map, storage, map-in-map and keyless-map fixtures cover these declarations, including three-target map-kind tests.
 
@@ -440,6 +442,32 @@ Syntax:
 | Parameter | C++ type | Description |
 | :-------: | :-------: | ----------- |
 | len | `int64_t` |  |
+
+### OptBufType
+
+_The N-byte buffer a sock_ops TCP header-option search fills_
+
+Syntax:
+
+```
+!ebpf.opt_buf<
+  int64_t   # size
+>
+```
+
+**Meaning**: `!ebpf.opt_buf<N>` (2 <= N <= 40) is an N-byte program-stack buffer returned by ebpf.sock_ops.load_hdr_opt, and every byte of it is defined. It holds zeros, then the search key, then whatever the kernel copied: the found option's first `min(option length, N)` bytes. Bytes the kernel did not copy keep their zero or key value. It is binary, with no NUL rule (unlike `!ebpf.str_buf`). The buffer is a snapshot: a later store or reservation does not change it.
+
+**Where it appears**: the second result of ebpf.sock_ops.load_hdr_opt only. Its only use is ebpf.opt_buf.load. It cannot be a block or loop argument, a function argument or result, a yielded value, a stored value or a call argument. At stage ③ it is a pointer to a dedicated entry-block alloca.
+
+**Evidence**: Out of scope — no release F row yet; static checks cover it, and a separate run covers it in VMs on 4 kernels (7.3.1, 7.1.8, 6.12.111, 6.6.157) against an independent C oracle.
+
+**Unsupported**: N outside 2..40, copies to maps or ring buffers as a whole, and run-time indices.
+
+#### Parameters:
+
+| Parameter | C++ type | Description |
+| :-------: | :-------: | ----------- |
+| size | `int64_t` |  |
 
 ### PktWindowType
 
@@ -567,6 +595,58 @@ Syntax:
 | :-------: | :-------: | ----------- |
 | recordType | `::mlir::Type` |  |
 
+### SkOrNullType
+
+_A nullable borrowed socket (the skb's socket or a socket cast), not reference counted_
+
+Syntax:
+
+```
+!ebpf.sk_or_null<
+  ::llvm::StringRef   # kind
+>
+```
+
+**Meaning**: `!ebpf.sk_or_null<"K">` is the verifier's PTR_TO_SOCK_COMMON_OR_NULL (K = `sock_common`), PTR_TO_SOCKET_OR_NULL (K = `sock`) or PTR_TO_TCP_SOCK_OR_NULL (K = `tcp_sock`). The program borrows it: it holds no reference and never releases it. K is one of `sock_common`, `sock` and `tcp_sock`; any other K is refused.
+
+**Where it appears**: ebpf.skb.sk results (`sock_common`) and the results of the casts ebpf.sk.fullsock (`sock`), ebpf.sk.tcp_sock (`tcp_sock`) and ebpf.sk.listener (`sock`). Its only use is exactly one ebpf.sk.check; at stage ② that check is is_present / assume_present. It is never yielded, passed to a call, captured by a loop or callback, or stored. A value derived from an owned !ebpf.sock_ref must be used before that reference's release (ebpf-verify-ownership). At stage ③ it is a pointer.
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+
+**Unsupported**: Socket sources other than `__sk_buff.sk`, and the tracing kinds (they use !ebpf.kptr).
+
+#### Parameters:
+
+| Parameter | C++ type | Description |
+| :-------: | :-------: | ----------- |
+| kind | `::llvm::StringRef` | verifier socket kind |
+
+### SkType
+
+_A checked non-NULL borrowed socket_
+
+Syntax:
+
+```
+!ebpf.sk<
+  ::llvm::StringRef   # kind
+>
+```
+
+**Meaning**: `!ebpf.sk<"K">` is a checked PTR_TO_SOCK_COMMON / PTR_TO_SOCKET / PTR_TO_TCP_SOCK (K as for !ebpf.sk_or_null). It is borrowed: nothing releases it.
+
+**Where it appears**: only the present block argument of ebpf.sk.check (at stage ② an assume_present result). Its uses are the casts (ebpf.sk.fullsock / tcp_sock / listener), the ids (ebpf.sk.cgroup_id / ancestor_cgroup_id), the networking ebpf.sk.to_* casts and the field reads (ebpf.sk.field), inside that present region. It is never yielded, passed to a call, captured or stored. At stage ③ it is a pointer.
+
+**Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
+
+**Unsupported**: Release, and writes to the socket object (the verifier refuses them).
+
+#### Parameters:
+
+| Parameter | C++ type | Description |
+| :-------: | :-------: | ----------- |
+| kind | `::llvm::StringRef` | verifier socket kind |
+
 ### SockRefOrNullType
 
 _An owned nullable socket reference acquired from a socket map or a socket lookup helper_
@@ -639,7 +719,7 @@ Syntax:
 
 ### StrBufType
 
-_A NUL-terminated N-byte stack string snapshot, passed only to a sched_ext dump's %s_
+_A NUL-terminated N-byte stack string snapshot: a sched_ext dump's %s, or a cgroup_sysctl name or value_
 
 Syntax:
 
@@ -649,9 +729,9 @@ Syntax:
 >
 ```
 
-**Meaning**: `!ebpf.str_buf<N>` (1 <= N <= 64) is an N-byte program-stack buffer that holds a NUL within its N bytes: a literal (ebpf.str_buf.literal) or a snapshot of a kernel string taken by ebpf.kernel.read_str_buf (bpf_probe_read_kernel_str — the bytes at the time of the read, as LAVD's `char cgrp_name[64]` copy).
+**Meaning**: `!ebpf.str_buf<N>` (1 <= N <= 64) is an N-byte program-stack buffer that holds a NUL within its N bytes: a literal (ebpf.str_buf.literal) a snapshot of a kernel string taken by ebpf.kernel.read_str_buf (bpf_probe_read_kernel_str — the bytes at the time of the read, as LAVD's `char cgrp_name[64]` copy), or the accessed sysctl's name, current value or new value (ebpf.sysctl.get_name / get_current_value / get_new_value, whose N bytes are all defined: the copied bytes, then zeros after the copied length; a value may hold source bytes after a NUL inside it).
 
-**Where it appears**: the result of ebpf.str_buf.literal and ebpf.kernel.read_str_buf. Its only uses are an ebpf.scx.dump argument at a `%s` conversion and a yield operand of ebpf.if (ebpf.if.yield) / ebpf.kptr.check / ebpf.kref.check / ebpf.ref.check (ebpf.yield) (whose result follows the same rule); the definition and the dump must have the same nearest enclosing loop / iterator / callback / RCU section / function. Every other use (other dump positions, scx.error / scx.exit, other operands, other yields, break / continue, stores, calls, func signatures, captures) is rejected. This is a compiler rule (a C-equivalent snapshot reaches the dump only) — the kernel itself lets a CAP_PERFMON struct_ops program leak stack addresses (7.3.1 verifier.c:21231, :6982-6984). At stage ③ it is a pointer to a dedicated entry-block alloca without lifetime markers (never shared with another buffer or slot).
+**Where it appears**: the result of ebpf.str_buf.literal and ebpf.kernel.read_str_buf (sched_ext dump members only), and of ebpf.sysctl.get_name / get_current_value / get_new_value (cgroup_sysctl only). Its only uses are an ebpf.scx.dump argument at a `%s` conversion, the buffer operand of ebpf.str_buf.eq / strtol / strtoul (only a buffer whose every reaching producer is a sysctl reader, on every arm of a merge; cgroup_sysctl only), and a yield operand of ebpf.if (ebpf.if.yield) / ebpf.kptr.check / ebpf.kref.check / ebpf.ref.check (ebpf.yield) (whose result follows the same rule); the definition and the dump or consumer must have the same nearest enclosing loop / iterator / callback / RCU section / function. Every other use (other dump positions, scx.error / scx.exit, other operands, other yields, break / continue, stores, calls, func signatures, captures) is rejected. This is a compiler rule (a C-equivalent snapshot reaches the dump only) — the kernel itself lets a CAP_PERFMON struct_ops program leak stack addresses (7.3.1 verifier.c:21231, :6982-6984). At stage ③ it is a pointer to a dedicated entry-block alloca without lifetime markers (never shared with another buffer or slot).
 
 **Evidence**: Out of scope — kernel evidence: compile only; a separate VM run covers it.
 

@@ -269,6 +269,26 @@ struct BPFABIRequirementsPass
         SmallVector<StringRef> v(subs.begin(), subs.end());
         req.push_back(b.getNamedAttr("subprograms", b.getStrArrayAttr(v)));
       }
+      // Accesses to kernel BTF memory ("<ebpf op>\t<struct>.<field>"), in the
+      // program and every subprogram / callback it reaches: ObjectEmitter refuses
+      // them under a license that is not GPL-compatible (the kernel refuses them
+      // at load). Not a requirement row and no tally.
+      std::set<std::string> btfAccess;
+      auto addAccess = [&](Operation *o, StringRef sname, StringRef field) {
+        if (auto tag = o->getAttrOfType<StringAttr>("bpfabi.btf_access"))
+          btfAccess.insert((tag.getValue() + "\t" + sname + "." + field).str());
+      };
+      auto collect = [&](LLVM::LLVMFuncOp f) {
+        f.walk([&](CoreFieldLoadOp o) { addAccess(o, o.getStructName(), o.getField()); });
+        f.walk([&](CoreFieldAddrOp o) { addAccess(o, o.getStructName(), o.getField()); });
+      };
+      collect(fn);
+      for (const auto &e : seen)
+        collect(subprograms[e.getKey()]);
+      if (!btfAccess.empty()) {
+        SmallVector<StringRef> v(btfAccess.begin(), btfAccess.end());
+        req.push_back(b.getNamedAttr("btf_access", b.getStrArrayAttr(v)));
+      }
       fn->setAttr("bpfabi.requires", b.getDictionaryAttr(req));
     });
 

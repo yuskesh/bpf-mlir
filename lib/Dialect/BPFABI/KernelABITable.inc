@@ -436,6 +436,7 @@ BPFABI_UAPI_STRUCT("bpf_timer", 16)
 BPFABI_UAPI_STRUCT("bpf_fib_lookup", 64)
 BPFABI_UAPI_STRUCT("bpf_iter_num", 8)
 BPFABI_UAPI_STRUCT("bpf_iter_scx_dsq", 48)
+BPFABI_UAPI_STRUCT("bpf_cgroup_storage_key", 16)
 #undef BPFABI_UAPI_STRUCT
 #endif
 
@@ -526,6 +527,25 @@ BPFABI_SOCK_TUPLE_FIELD("ipv6", "dport", 34, 2, 1)
 #undef BPFABI_SOCK_TUPLE_FIELD
 #endif
 
+#ifdef BPFABI_ADDR_FAMILY
+BPFABI_ADDR_FAMILY("inet", 2)
+BPFABI_ADDR_FAMILY("inet6", 10)
+#undef BPFABI_ADDR_FAMILY
+#endif
+
+#ifdef BPFABI_SOCKADDR_FIELD
+BPFABI_SOCKADDR_FIELD("sockaddr_in", "sin_family", 0, 2)
+BPFABI_SOCKADDR_FIELD("sockaddr_in", "sin_port", 2, 2)
+BPFABI_SOCKADDR_FIELD("sockaddr_in", "sin_addr", 4, 4)
+BPFABI_SOCKADDR_FIELD("sockaddr_in", "__pad", 8, 8)
+BPFABI_SOCKADDR_FIELD("sockaddr_in6", "sin6_family", 0, 2)
+BPFABI_SOCKADDR_FIELD("sockaddr_in6", "sin6_port", 2, 2)
+BPFABI_SOCKADDR_FIELD("sockaddr_in6", "sin6_flowinfo", 4, 4)
+BPFABI_SOCKADDR_FIELD("sockaddr_in6", "sin6_addr", 8, 16)
+BPFABI_SOCKADDR_FIELD("sockaddr_in6", "sin6_scope_id", 24, 4)
+#undef BPFABI_SOCKADDR_FIELD
+#endif
+
 #ifdef BPFABI_SOCKOPT
 BPFABI_SOCKOPT("so_sndbuf", 1, 7, true)
 BPFABI_SOCKOPT("so_rcvbuf", 1, 8, true)
@@ -551,6 +571,30 @@ BPFABI_TUNNEL_FLAG("dont_fragment", 4)
 BPFABI_TUNNEL_FLAG("seq_number", 8)
 BPFABI_TUNNEL_FLAG("no_tunnel_key", 16)
 #undef BPFABI_TUNNEL_FLAG
+#endif
+
+#ifdef BPFABI_SYSCTL_FLAG
+BPFABI_SYSCTL_FLAG("base_name", 1)
+#undef BPFABI_SYSCTL_FLAG
+#endif
+
+#ifdef BPFABI_SOCK_OPS_CB
+BPFABI_SOCK_OPS_CB("parse_hdr_opt_cb", 13)
+BPFABI_SOCK_OPS_CB("hdr_opt_len_cb", 14)
+BPFABI_SOCK_OPS_CB("write_hdr_opt_cb", 15)
+#undef BPFABI_SOCK_OPS_CB
+#endif
+
+#ifdef BPFABI_SOCK_OPS_CB_FLAG
+BPFABI_SOCK_OPS_CB_FLAG("parse_all_hdr_opt_cb_flag", 16)
+BPFABI_SOCK_OPS_CB_FLAG("parse_unknown_hdr_opt_cb_flag", 32)
+BPFABI_SOCK_OPS_CB_FLAG("write_hdr_opt_cb_flag", 64)
+#undef BPFABI_SOCK_OPS_CB_FLAG
+#endif
+
+#ifdef BPFABI_LOAD_HDR_OPT_FLAG
+BPFABI_LOAD_HDR_OPT_FLAG("tcp_syn", 1)
+#undef BPFABI_LOAD_HDR_OPT_FLAG
 #endif
 
 #ifdef BPFABI_TUNNEL_FIELD
@@ -920,6 +964,32 @@ BPFABI_STRUCT_FIELD("bpf_flow_keys", "flags", 48, 4, 1, "int")
 BPFABI_STRUCT_FIELD("bpf_flow_keys", "flow_label", 52, 4, 1, "int")
 BPFABI_STRUCT_FIELD("bpf_pidns_info", "pid", 0, 4, 1, "int")
 BPFABI_STRUCT_FIELD("bpf_pidns_info", "tgid", 4, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "snd_cwnd", 0, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "srtt_us", 4, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "rtt_min", 8, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "snd_ssthresh", 12, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "rcv_nxt", 16, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "snd_nxt", 20, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "snd_una", 24, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "mss_cache", 28, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "ecn_flags", 32, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "rate_delivered", 36, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "rate_interval_us", 40, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "packets_out", 44, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "retrans_out", 48, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "total_retrans", 52, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "segs_in", 56, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "data_segs_in", 60, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "segs_out", 64, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "data_segs_out", 68, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "lost_out", 72, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "sacked_out", 76, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "bytes_received", 80, 8, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "bytes_acked", 88, 8, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "dsack_dups", 96, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "delivered", 100, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "delivered_ce", 104, 4, 1, "int")
+BPFABI_STRUCT_FIELD("bpf_tcp_sock", "icsk_retransmits", 108, 4, 1, "int")
 #undef BPFABI_STRUCT_FIELD
 #endif
 
@@ -1282,6 +1352,10 @@ BPFABI_CTX_ACCESS("sched_cls", "tcx_egress", "__sk_buff", "vlan_present", "r", 4
 BPFABI_CTX_ACCESS("sched_cls", "tcx_egress", "__sk_buff", "vlan_tci", "r", 4)
 BPFABI_CTX_ACCESS("sched_cls", "tcx_egress", "__sk_buff", "vlan_proto", "r", 4)
 BPFABI_CTX_ACCESS("sched_cls", "tcx_egress", "__sk_buff", "hash", "r", 4)
+BPFABI_CTX_ACCESS("sock_ops", "cgroup_sock_ops", "bpf_sock_ops", "args", "r", 4)
+BPFABI_CTX_ACCESS("sock_ops", "cgroup_sock_ops", "bpf_sock_ops", "skb_len", "r", 4)
+BPFABI_CTX_ACCESS("sock_ops", "cgroup_sock_ops", "bpf_sock_ops", "skb_tcp_flags", "r", 4)
+BPFABI_CTX_ACCESS("sock_ops", "cgroup_sock_ops", "bpf_sock_ops", "bpf_sock_ops_cb_flags", "r", 4)
 #undef BPFABI_CTX_ACCESS
 #endif
 
@@ -1290,4 +1364,59 @@ BPFABI_CTX_ACCESS("sched_cls", "tcx_egress", "__sk_buff", "hash", "r", 4)
 BPFABI_CTX_BTF_PTR("netfilter", "netfilter", "bpf_nf_ctx", "state", "nf_hook_state")
 BPFABI_CTX_BTF_PTR("netfilter", "netfilter", "bpf_nf_ctx", "skb", "sk_buff")
 #undef BPFABI_CTX_BTF_PTR
+#endif
+
+// Compiler socket-object field reads (ebpf.sk.field), rendered from hand-authored abi/sockaccess.tsv; probed on four kernels (abi/sockaccess.probe/).
+#ifdef BPFABI_SOCK_ACCESS
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "bound_dev_if", 4)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "family", 4)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "src_ip4", 4)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "src_ip6", 4)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "src_port", 4)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "dst_port", 2)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "dst_ip4", 4)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "dst_ip6", 4)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "state", 4)
+BPFABI_SOCK_ACCESS("sock_common", "bpf_sock", "rx_queue_mapping", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "bound_dev_if", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "family", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "type", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "protocol", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "mark", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "priority", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "src_ip4", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "src_ip6", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "src_port", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "dst_port", 2)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "dst_ip4", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "dst_ip6", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "state", 4)
+BPFABI_SOCK_ACCESS("sock", "bpf_sock", "rx_queue_mapping", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "snd_cwnd", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "srtt_us", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "rtt_min", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "snd_ssthresh", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "rcv_nxt", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "snd_nxt", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "snd_una", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "mss_cache", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "ecn_flags", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "rate_delivered", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "rate_interval_us", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "packets_out", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "retrans_out", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "total_retrans", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "segs_in", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "data_segs_in", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "segs_out", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "data_segs_out", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "lost_out", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "sacked_out", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "bytes_received", 8)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "bytes_acked", 8)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "dsack_dups", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "delivered", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "delivered_ce", 4)
+BPFABI_SOCK_ACCESS("tcp_sock", "bpf_tcp_sock", "icsk_retransmits", 4)
+#undef BPFABI_SOCK_ACCESS
 #endif

@@ -1,0 +1,17 @@
+{
+  "result": "map_mismatch",
+  "problems": [
+    {
+      "map": "uea",
+      "field": "global",
+      "declared": "data record:user_exit_info",
+      "elf": "global uea: DATASEC .data has no VAR uea"
+    },
+    {
+      "map": "uei",
+      "field": "global",
+      "declared": "data record:user_exit_info",
+      "elf": "global uei: DATASEC .data has 2 VARs uei"
+    }
+  ]
+}

@@ -26,6 +26,8 @@ inline std::optional<std::string> rejectedMapKindMessage(llvm::StringRef kind) {
     std::string s = ("map kind \"" + r.name + "\" (" + r.uapi + ") ").str();
     if (r.reason == "deprecated")
       s += "is deprecated by the kernel and not supported";
+    else if (r.reason == "alias")
+      s += "is a UAPI alias name and not accepted as a spelling";
     else if (r.reason == "loader-generated")
       s += "is loader-generated and not supported as a user-declared map";
     else

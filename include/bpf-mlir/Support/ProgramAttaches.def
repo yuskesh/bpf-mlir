@@ -73,7 +73,9 @@ EBPF_PROGRAM_ATTACH("lsm",              "*",          "lsm/{}",                "
 // Kernel 7.1.8 verifier.c return_retval_range requires allow-only (1) for
 // recvmsg/getpeername/getsockname; inet4/inet6 bind permit 0..3 with flag bits
 // including BPF_RET_BIND_NO_CAP_NET_BIND_SERVICE; others default to 0..1.
-// Unix hooks are outside scope. For shared sections, default and explicit
+// The unix sendmsg hook takes 0..1 like connect_unix; the unix recvmsg,
+// getpeername and getsockname hooks are allow-only (1) like their inet twins.
+// For shared sections, default and explicit
 // sock_create/connect4 rows must match all other columns (static_assert/tests).
 EBPF_PROGRAM_ATTACH("cgroup_sock",      "",           "cgroup/sock_create",    "cgroup_inet_sock_create", "cgroup_inet_sock_create cgroup",  "cgroup", "")
 EBPF_PROGRAM_ATTACH("cgroup_sock",      "sock_create",  "cgroup/sock_create",    "cgroup_inet_sock_create",  "cgroup_inet_sock_create cgroup",  "cgroup", "")
@@ -94,6 +96,10 @@ EBPF_PROGRAM_ATTACH("cgroup_sock_addr", "getpeername4", "cgroup/getpeername4",  
 EBPF_PROGRAM_ATTACH("cgroup_sock_addr", "getpeername6", "cgroup/getpeername6",   "cgroup_inet6_getpeername", "cgroup_inet6_getpeername cgroup", "cgroup:allow", "")
 EBPF_PROGRAM_ATTACH("cgroup_sock_addr", "getsockname4", "cgroup/getsockname4",   "cgroup_inet4_getsockname", "cgroup_inet4_getsockname cgroup", "cgroup:allow", "")
 EBPF_PROGRAM_ATTACH("cgroup_sock_addr", "getsockname6", "cgroup/getsockname6",   "cgroup_inet6_getsockname", "cgroup_inet6_getsockname cgroup", "cgroup:allow", "")
+EBPF_PROGRAM_ATTACH("cgroup_sock_addr", "sendmsg_unix",     "cgroup/sendmsg_unix",     "cgroup_unix_sendmsg",     "cgroup_unix_sendmsg cgroup",     "cgroup", "")
+EBPF_PROGRAM_ATTACH("cgroup_sock_addr", "recvmsg_unix",     "cgroup/recvmsg_unix",     "cgroup_unix_recvmsg",     "cgroup_unix_recvmsg cgroup",     "cgroup:allow", "")
+EBPF_PROGRAM_ATTACH("cgroup_sock_addr", "getpeername_unix", "cgroup/getpeername_unix", "cgroup_unix_getpeername", "cgroup_unix_getpeername cgroup", "cgroup:allow", "")
+EBPF_PROGRAM_ATTACH("cgroup_sock_addr", "getsockname_unix", "cgroup/getsockname_unix", "cgroup_unix_getsockname", "cgroup_unix_getsockname cgroup", "cgroup:allow", "")
 EBPF_PROGRAM_ATTACH("sock_ops",         "",           "sockops",               "cgroup_sock_ops",         "cgroup_sock_ops cgroup",          "cgroup", "")
 // Cgroup attachment families.
 EBPF_PROGRAM_ATTACH("cgroup_device",    "",           "cgroup/dev",            "cgroup_device",           "cgroup_device cgroup",            "cgroup", "")

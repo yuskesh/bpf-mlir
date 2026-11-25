@@ -21,11 +21,14 @@
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/DialectImplementation.h"
 #include "mlir/IR/Matchers.h"
+#include "mlir/Interfaces/ControlFlowInterfaces.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringSet.h"
 #include "llvm/ADT/TypeSwitch.h"
+#include "llvm/Support/Format.h"
 #include <functional>
+#include <limits>
 
 using namespace mlir;
 using namespace mlir::ebpf;
@@ -106,6 +109,23 @@ static void printKFieldPtrBase(OpAsmPrinter &p, Operation *, Type t) {
   else
     p << t;
 }
+
+// kptr.check's operand: v1.20 printed the only type it took, kptr_or_null, stripped (`: <"S">`); that text parses
+// again with the same meaning. Any other spelling is a full type, as now. The printer always prints the full type
+// (rcu_ptr_or_null never had a stripped form).
+static ParseResult parseKPtrCheckOperand(OpAsmParser &parser, Type &t) {
+  Type full;
+  OptionalParseResult r = parser.parseOptionalType(full);
+  if (r.has_value()) {
+    if (failed(*r))
+      return failure();
+    t = full;
+    return success();
+  }
+  t = KPtrOrNullType::parse(parser);
+  return success(static_cast<bool>(t));
+}
+static void printKPtrCheckOperand(OpAsmPrinter &p, Operation *, Type t) { p << t; }
 
 #define GET_OP_CLASSES
 #include "bpf-mlir/Dialect/EBPF/IR/EBPFOps.cpp.inc"
@@ -667,6 +687,11 @@ LogicalResult checkMapKind(Operation *op, MapType map) {
   // reuseport_sockarray is used only by sk_select_reuseport; userspace supplies socket FDs.
   if (map.getKind() == "reuseport_sockarray")
     return op->emitOpError() << "a reuseport_sockarray map is only used by ebpf.sk.select_reuseport; its entries (sockets) are set by userspace";
+  // Attach-time cgroup storage has no key in programs: only its get.
+  if (bpfmlir::isCgroupStorageMapKind(map.getKind()))
+    return op->emitOpError() << "a " << map.getKind()
+                             << " map is only used by ebpf.cgroup_storage.get (its value belongs to the cgroup and attach type the program "
+                                "was attached with)";
   // Local storage uses its get/delete helpers and owner pointers, not keys.
   if (std::optional<StringRef> owner = bpfmlir::localStorageOwner(map.getKind()))
     return op->emitOpError() << "a " << map.getKind() << " map is only used by ebpf.storage.get / ebpf.storage.delete (its value belongs to a "
@@ -800,6 +825,15 @@ LogicalResult MapTryUpdateOp::verify() {
 
 static LogicalResult verifyRegionResultWidths(Operation *op);
 
+// The ops that take a checked socket (borrowed !ebpf.sk or owned !ebpf.sock_ref)
+// without consuming it: the three casts, the six networking skc_to_* casts, the two ids
+// and the field reads (sk.field takes a borrowed socket only; its type refuses sock_ref).
+static LogicalResult verifyWave3Op(Operation *op, Value ctx, StringRef tag);
+static bool isSocketCastOrId(Operation *op) {
+  return isa<SkFullsockOp, SkTcpSockOp, SkListenerOp, SkToTcp6Op, SkToTcpOp, SkToTcpTimewaitOp, SkToTcpRequestOp, SkToUdp6Op,
+             SkToUnixOp, SkCgroupIdOp, SkAncestorCgroupIdOp, SkFieldOp>(op);
+}
+
 // Socket ownership cannot cross callbacks/loops. ProgramKinds.def OPS
   // selects supported kinds (xdp and sk_lookup) and diagnostics.
 static LogicalResult checkLookupScope(Operation *op, StringRef tag) {
@@ -881,8 +915,8 @@ LogicalResult SockRefCheckOp::verify() {
       return emitOpError() << "each region must end with ebpf.yield";
   for (OpOperand &use : present.getArgument(0).getUses()) {
     Operation *u = use.getOwner();
-    if (!isa<SockReleaseOp, SkAssignOp>(u) || !getPresentRegion().isAncestor(u->getParentRegion())) // sk.assign is non-consuming.
-      return u->emitOpError() << "a socket reference may only be released inside its present region (ebpf.sk.assign may also use it before the release)";
+    if (!(isa<SockReleaseOp, SkAssignOp>(u) || isSocketCastOrId(u)) || !getPresentRegion().isAncestor(u->getParentRegion())) // sk.assign, the casts and the ids are non-consuming.
+      return u->emitOpError() << "a socket reference may only be released inside its present region (ebpf.sk.assign, the socket casts and the socket ids may also use it before the release)";
   }
   return success();
 }
@@ -951,6 +985,230 @@ LogicalResult SockReleaseOp::verify() {
     return success(); // VerifyStructured checks expanded true-edge placement and uses.
   }
   return emitOpError() << "needs a socket reference from the present region of ebpf.sock.ref_check";
+}
+
+// Borrowed sockets. Every new op is in an ebpf.program body, nested only in
+// ebpf.if / sk.check / sock.ref_check / kptr.check regions (not a function,
+// loop body or callback), in a kind holding the OPS token.
+static LogicalResult checkBorrowedSockScope(Operation *op, StringRef tag) {
+  auto prog = op->getParentOfType<ProgramOp>();
+  if (!prog)
+    return op->emitOpError() << "is only in an ebpf.program body (not an ebpf.func or a callback)";
+  if (!bpfmlir::kindAllows(prog.getKind(), tag))
+    return op->emitOpError() << "is only for " << bpfmlir::kindsAllowing(tag) << " programs";
+  for (Operation *a = op->getParentOp(); a != prog; a = a->getParentOp())
+    if (!isa<IfOp, SkCheckOp, SockRefCheckOp, KPtrCheckOp>(a))
+      return op->emitOpError() << "is only in the program body or the regions of ebpf.if / ebpf.sk.check / ebpf.sock.ref_check / "
+                                  "ebpf.kptr.check (not in '"
+                               << a->getName() << "')";
+  return success();
+}
+// A nullable borrowed socket or socket kernel pointer is checked exactly once
+// (its only use); at stage ② that check is is_present / assume_present.
+static LogicalResult checkCheckedOnce(Operation *op, Value result, StringRef what, StringRef checkName,
+                                      llvm::function_ref<bool(Operation *)> isCheck) {
+  bool stage2 = llvm::any_of(result.getUsers(), [](Operation *u) { return isa<IsPresentOp, AssumePresentOp>(u); });
+  if (stage2) {
+    for (Operation *u : result.getUsers())
+      if (!isa<IsPresentOp, AssumePresentOp>(u))
+        return u->emitOpError() << "uses an unchecked " << what << "; check it with " << checkName << " first";
+    return success();
+  }
+  Operation *first = nullptr;
+  for (Operation *u : result.getUsers()) {
+    if (!isCheck(u))
+      return u->emitOpError() << "uses an unchecked " << what << "; check it with " << checkName << " first";
+    if (first)
+      return (first->getBlock() != u->getBlock() || first->isBeforeInBlock(u) ? u : first)->emitOpError()
+             << "checks " << what << " a second time; it is checked exactly once by " << checkName;
+    first = u;
+  }
+  if (!first)
+    return op->emitOpError() << "gives " << what << " that is never checked; check it exactly once with " << checkName;
+  return success();
+}
+static LogicalResult checkSkOrNullUses(Operation *op, Value result) {
+  return checkCheckedOnce(op, result, "nullable borrowed socket", "ebpf.sk.check",
+                          [](Operation *u) { return isa<SkCheckOp>(u); });
+}
+// The socket operand of a cast or id: the present socket of sk.check or of
+// sock.ref_check (at stage ②, an assume_present result).
+static LogicalResult checkCheckedSocket(Operation *op, Value sk) {
+  if (sk.getDefiningOp<AssumePresentOp>())
+    return success(); // VerifyStructured checks the expanded true-edge placement.
+  if (auto a = dyn_cast<BlockArgument>(sk)) {
+    Operation *owner = a.getOwner()->getParentOp();
+    if (auto c = dyn_cast_or_null<SkCheckOp>(owner); c && a.getOwner() == &c.getPresentRegion().front())
+      return success();
+    if (auto c = dyn_cast_or_null<SockRefCheckOp>(owner); c && a.getOwner() == &c.getPresentRegion().front())
+      return success();
+  }
+  return op->emitOpError() << "needs the checked socket of an ebpf.sk.check or ebpf.sock.ref_check present region";
+}
+LogicalResult SkOrNullType::verify(llvm::function_ref<InFlightDiagnostic()> emitError, StringRef kind) {
+  if (kind != "sock_common" && kind != "sock" && kind != "tcp_sock")
+    return emitError() << "!ebpf.sk_or_null kind must be \"sock_common\", \"sock\" or \"tcp_sock\", got \"" << kind << "\"";
+  return success();
+}
+LogicalResult SkType::verify(llvm::function_ref<InFlightDiagnostic()> emitError, StringRef kind) {
+  if (kind != "sock_common" && kind != "sock" && kind != "tcp_sock")
+    return emitError() << "!ebpf.sk kind must be \"sock_common\", \"sock\" or \"tcp_sock\", got \"" << kind << "\"";
+  return success();
+}
+LogicalResult SkbSkOp::verify() {
+  if (failed(checkBorrowedSockScope(*this, "skb.sk")))
+    return failure();
+  auto prog = (*this)->getParentOfType<ProgramOp>();
+  if (prog.getBody().empty() || prog.getBody().front().getNumArguments() == 0 || getCtx() != prog.getBody().front().getArgument(0))
+    return emitOpError() << "requires the entry context of its program";
+  if (getResult().getType().getKind() != "sock_common")
+    return emitOpError() << "gives !ebpf.sk_or_null<\"sock_common\"> (the kernel's PTR_TO_SOCK_COMMON_OR_NULL), got "
+                         << getResult().getType();
+  return checkSkOrNullUses(*this, getResult());
+}
+LogicalResult SkCheckOp::verify() {
+  if (failed(checkBorrowedSockScope(*this, "skb.sk")) || failed(verifyRegionResultWidths(*this)))
+    return failure();
+  if (getPresentRegion().empty() || getAbsentRegion().empty())
+    return emitOpError() << "both the present and absent regions must have a body";
+  Block &present = getPresentRegion().front();
+  StringRef k = getPtr().getType().getKind();
+  auto arg = present.getNumArguments() == 1 ? dyn_cast<SkType>(present.getArgument(0).getType()) : SkType();
+  if (!arg || arg.getKind() != k)
+    return emitOpError() << "the present region must take exactly one !ebpf.sk<\"" << k << "\"> argument";
+  if (getAbsentRegion().front().getNumArguments() != 0)
+    return emitOpError() << "the absent region must take no arguments";
+  for (Region *r : {&getPresentRegion(), &getAbsentRegion()})
+    if (r->front().empty() || !isa<YieldOp>(r->front().back()))
+      return emitOpError() << "each region must end with ebpf.yield";
+  for (OpOperand &use : present.getArgument(0).getUses()) {
+    Operation *u = use.getOwner();
+    if (!isSocketCastOrId(u) || !getPresentRegion().isAncestor(u->getParentRegion()))
+      return u->emitOpError() << "uses a checked borrowed socket; it is used only by the socket casts, the socket ids, "
+                                 "ebpf.sk.to_* and ebpf.sk.field inside its present region (not yielded, passed, captured or stored)";
+  }
+  return success();
+}
+// The three casts: the result kind is fixed by the helper.
+static LogicalResult verifySkCast(Operation *op, Value sk, Value result, StringRef want) {
+  if (failed(checkBorrowedSockScope(op, "skb.sk")) || failed(checkCheckedSocket(op, sk)))
+    return failure();
+  if (cast<SkOrNullType>(result.getType()).getKind() != want)
+    return op->emitOpError() << "gives !ebpf.sk_or_null<\"" << want << "\">, got " << result.getType();
+  return checkSkOrNullUses(op, result);
+}
+LogicalResult SkFullsockOp::verify() { return verifySkCast(*this, getSk(), getResult(), "sock"); }
+LogicalResult SkTcpSockOp::verify() { return verifySkCast(*this, getSk(), getResult(), "tcp_sock"); }
+LogicalResult SkListenerOp::verify() { return verifySkCast(*this, getSk(), getResult(), "sock"); }
+// The networking skc_to_* casts: the result is the kernel struct of the helper.
+// A kernel pointer operand (the tracing form) is a checked BTF socket in a kind
+// holding sk.to_btf; a socket operand keeps the networking gate skb.sk.
+static LogicalResult checkCheckedSocketKPtr(Operation *op, Value sk) {
+  StringRef s = cast<KPtrType>(sk.getType()).getStructName();
+  if (s != "sock" && s != "sock_common")
+    return op->emitOpError() << "casts a kernel pointer to struct " << s
+                             << "; the tracing form takes !ebpf.kptr<\"sock\"> or !ebpf.kptr<\"sock_common\">";
+  if (sk.getDefiningOp<AssumePresentOp>())
+    return success(); // VerifyStructured checks the expanded true-edge placement.
+  if (auto a = dyn_cast<BlockArgument>(sk)) {
+    auto c = dyn_cast_or_null<KPtrCheckOp>(a.getOwner()->getParentOp());
+    if (c && a.getOwner() == &c.getPresentRegion().front())
+      return success();
+  }
+  return op->emitOpError() << "needs the checked kernel pointer of an ebpf.kptr.check present region";
+}
+static LogicalResult verifySkTo(Operation *op, Value sk, Value result, StringRef strct) {
+  bool kptr = isa<KPtrType>(sk.getType());
+  if (failed(checkBorrowedSockScope(op, kptr ? "sk.to_btf" : "skb.sk")) ||
+      failed(kptr ? checkCheckedSocketKPtr(op, sk) : checkCheckedSocket(op, sk)))
+    return failure();
+  if (cast<KPtrOrNullType>(result.getType()).getStructName() != strct)
+    return op->emitOpError() << "gives !ebpf.kptr_or_null<\"" << strct << "\">, got " << result.getType();
+  return checkCheckedOnce(op, result, "nullable socket kernel pointer", "ebpf.kptr.check",
+                          [](Operation *u) { return isa<KPtrCheckOp>(u); });
+}
+LogicalResult SkToTcp6Op::verify() { return verifySkTo(*this, getSk(), getResult(), "tcp6_sock"); }
+LogicalResult SkToTcpOp::verify() { return verifySkTo(*this, getSk(), getResult(), "tcp_sock"); }
+LogicalResult SkToTcpTimewaitOp::verify() { return verifySkTo(*this, getSk(), getResult(), "tcp_timewait_sock"); }
+LogicalResult SkToTcpRequestOp::verify() { return verifySkTo(*this, getSk(), getResult(), "tcp_request_sock"); }
+LogicalResult SkToUdp6Op::verify() { return verifySkTo(*this, getSk(), getResult(), "udp6_sock"); }
+LogicalResult SkToUnixOp::verify() { return verifySkTo(*this, getSk(), getResult(), "unix_sock"); }
+LogicalResult SkCgroupIdOp::verify() {
+  if (failed(checkBorrowedSockScope(*this, "sk.cgroup_id")))
+    return failure();
+  return checkCheckedSocket(*this, getSk());
+}
+LogicalResult SkAncestorCgroupIdOp::verify() {
+  if (failed(checkBorrowedSockScope(*this, "sk.cgroup_id")))
+    return failure();
+  return checkCheckedSocket(*this, getSk());
+}
+// A socket-object field: (K, field, width) is a row of the socket access
+// table; arrays take a constant element index, scalars none.
+LogicalResult SkFieldOp::verify() {
+  if (failed(checkBorrowedSockScope(*this, "skb.sk")) || failed(checkCheckedSocket(*this, getSk())))
+    return failure();
+  StringRef kind = cast<SkType>(getSk().getType()).getKind();
+  const bpfabi::SockAccessABI *a = bpfabi::lookupSockAccess(kind, getField());
+  if (!a) {
+    std::string names;
+    for (const bpfabi::SockAccessABI &r : bpfabi::sockAccessOf(kind))
+      names += (names.empty() ? "" : ", ") + r.field.str();
+    return emitOpError() << "cannot read field \"" << getField() << "\" of !ebpf.sk<\"" << kind << "\">; the socket access table allows: "
+                         << (names.empty() ? std::string("none") : names);
+  }
+  const bpfabi::StructFieldABI *f = bpfabi::lookupStructField(a->strct, getField());
+  if (!f)
+    return emitOpError() << "has no UAPI ctxfield row " << a->strct << "." << getField();
+  if (!getResult().getType().isInteger(static_cast<unsigned>(a->bytes * 8)))
+    return emitOpError() << "reads " << a->strct << "." << getField() << " at its declared width of " << a->bytes
+                         << " bytes, so the result must be i" << a->bytes * 8 << ", got " << getResult().getType();
+  std::optional<int64_t> idx;
+  if (getIndex())
+    idx = static_cast<int64_t>(*getIndex());
+  if (f->count > 1) {
+    if (!idx)
+      return emitOpError() << a->strct << "." << getField() << " is an array of " << f->count << " elements; give a constant index";
+    if (*idx < 0 || *idx >= f->count)
+      return emitOpError() << "index " << *idx << " is outside " << a->strct << "." << getField() << "[0.." << f->count - 1 << "]";
+  } else if (idx) {
+    return emitOpError() << a->strct << "." << getField() << " is not an array; it takes no index";
+  }
+  return success();
+}
+LogicalResult SkbSocketClassidOp::verify() { return verifyWave3Op(*this, getCtx(), "skb.socket_classid"); }
+
+// The provenance of a socket value along its def-use chain (see the header).
+SocketProvenance mlir::ebpf::socketProvenance(Value v) {
+  // Each step moves to a value that dominates the current one, so the walk
+  // ends in valid SSA; the visited set fails closed if it does not.
+  llvm::SmallPtrSet<void *, 16> seen;
+  while (true) {
+    if (!seen.insert(v.getAsOpaquePointer()).second)
+      return {SocketProvenance::Unknown, Value()};
+    if (auto a = dyn_cast<BlockArgument>(v)) {
+      Operation *owner = a.getOwner()->getParentOp();
+      if (auto c = dyn_cast_or_null<SockRefCheckOp>(owner); c && a.getOwner() == &c.getPresentRegion().front())
+        return {SocketProvenance::Owned, v};
+      if (auto c = dyn_cast_or_null<SkCheckOp>(owner); c && a.getOwner() == &c.getPresentRegion().front()) {
+        v = c.getPtr();
+        continue;
+      }
+      if (auto c = dyn_cast_or_null<KPtrCheckOp>(owner); c && a.getOwner() == &c.getPresentRegion().front()) {
+        v = c.getPtr();
+        continue;
+      }
+      return {};
+    }
+    Operation *d = v.getDefiningOp();
+    if (isa_and_nonnull<SkbSkOp>(d))
+      return {SocketProvenance::Context, Value()};
+    if (d && isSocketCastOrId(d) && !isa<SkCgroupIdOp, SkAncestorCgroupIdOp, SkFieldOp>(d)) { // ids and fields give scalars.
+      v = d->getOperand(0);
+      continue;
+    }
+    return {};
+  }
 }
 static LogicalResult checkScalarMapLookup(Operation *op, Value mapV, Value key, StringRef kind, StringRef tag) {
   auto m = cast<MapType>(mapV.getType());
@@ -1036,6 +1294,57 @@ LogicalResult StorageGetOp::verify() {
   auto res = cast<MaybeRefType>(getResult().getType());
   if (res.getPointee() != map.getValueType())
     return emitOpError() << "result " << getResult().getType() << " does not reference the map value type " << map.getValueType();
+  return success();
+}
+
+// cgroup_storage.get: the program's own handle of a cgroup storage kind, in a
+// program body of a kind tagged cgroup_storage (map handles do not enter funcs
+// or callbacks, so the program body is the op's whole reach). The kernel allows
+// one map of each storage kind per program (EBUSY otherwise): the later op of a
+// pair names both maps.
+static StringRef cgroupStorageMapSymbol(ProgramOp prog, Value map) {
+  auto arg = dyn_cast<BlockArgument>(map);
+  if (!arg || prog.getBody().empty() || arg.getOwner() != &prog.getBody().front() || arg.getArgNumber() < 1)
+    return {};
+  ArrayAttr syms = prog.getMapSymbolsAttr();
+  unsigned i = arg.getArgNumber() - 1;
+  if (!syms || i >= syms.size())
+    return {};
+  auto ref = dyn_cast<FlatSymbolRefAttr>(syms[i]);
+  return ref ? ref.getValue() : StringRef();
+}
+
+LogicalResult CgroupStorageGetOp::verify() {
+  auto map = cast<MapType>(getMap().getType());
+  if (!bpfmlir::isCgroupStorageMapKind(map.getKind())) {
+    if (std::optional<std::string> msg = bpfmlir::rejectedMapKindMessage(map.getKind()))
+      return emitOpError() << *msg;
+    return emitOpError() << "needs a \"cgroup_storage\" or \"percpu_cgroup_storage\" map, got \"" << map.getKind() << "\"";
+  }
+  auto res = cast<BorrowedType>(getResult().getType());
+  if (res.getPointee() != map.getValueType())
+    return emitOpError() << "result " << getResult().getType() << " does not borrow the map value type " << map.getValueType();
+  auto prog = (*this)->getParentOfType<ProgramOp>();
+  if (!prog)
+    return emitOpError() << "is only in the body of an ebpf.program (a map handle does not enter an ebpf.func or a callback)";
+  if (!bpfmlir::kindAllows(prog.getKind(), "cgroup_storage"))
+    return emitOpError() << "is only for " << bpfmlir::kindsAllowing("cgroup_storage") << " programs, not \"" << prog.getKind() << "\"";
+  StringRef sym = cgroupStorageMapSymbol(prog, getMap());
+  if (sym.empty())
+    return emitOpError() << "takes one of the program's own map handles (an entry block argument)";
+  // The first other get of the same kind with another map, in program order.
+  CgroupStorageGetOp other;
+  prog.getBody().walk([&](CgroupStorageGetOp g) {
+    if (g == *this)
+      return WalkResult::interrupt();
+    if (!other && cast<MapType>(g.getMap().getType()).getKind() == map.getKind() && g.getMap() != getMap())
+      other = g;
+    return WalkResult::advance();
+  });
+  if (other)
+    return emitOpError() << "uses the " << map.getKind() << " map @" << sym << ", but program @" << prog.getSymName()
+                         << " already uses the " << map.getKind() << " map @" << cgroupStorageMapSymbol(prog, other.getMap())
+                         << "; a program may use only one map of each cgroup storage kind (the kernel refuses a second one with EBUSY)";
   return success();
 }
 
@@ -1919,8 +2228,9 @@ static LogicalResult verifyCtxFieldAccess(Operation *op, Value ctx, StringRef fi
   if (!f)
     return op->emitOpError() << "\"" << field << "\" is not a field of " << strct << " in the UAPI table";
   // Flexible arrays require constant indices below kMaxFlexCtxIndex; scalar
-  // fields forbid indices. Fixed arrays such as __sk_buff cb are unsupported
-  // here because capability probes cover only their first element.
+  // fields forbid indices. A fixed array is read one element at a time, and
+  // only when the ctx access table has a read row for it (the probe record then
+  // has a line per element); fixed arrays are never written.
   if (f->count == 0) {
     if (!index)
       return op->emitOpError() << strct << "." << field << " is a flexible array — read an element with a constant index (\"" << field
@@ -1928,11 +2238,29 @@ static LogicalResult verifyCtxFieldAccess(Operation *op, Value ctx, StringRef fi
     if (static_cast<int64_t>(*index) < 0 || static_cast<int64_t>(*index) >= mlir::bpfabi::kMaxFlexCtxIndex)
       return op->emitOpError() << "index " << static_cast<int64_t>(*index) << " of " << strct << "." << field << " is out of range (0.."
                                << mlir::bpfabi::kMaxFlexCtxIndex - 1 << " — the kernel accepts ctx offsets below 8 × MAX_BPF_FUNC_ARGS)";
-  } else if (index) {
-    return op->emitOpError() << strct << "." << field << (f->count == 1 ? " is not an array — it takes no index"
-                                                                         : " is a fixed-length array — element reads are not supported");
-  } else if (f->count != 1) {
-    return op->emitOpError() << strct << "." << field << " is a fixed-length array — element reads are not supported";
+  } else if (f->count == 1) {
+    if (index)
+      return op->emitOpError() << strct << "." << field << " is not an array — it takes no index";
+  } else {
+    // A fixed-length array is readable element by element only when the ctx
+    // access table has a row for it: its probe record then covers every
+    // element (the table check in the gate requires that). Without a row the
+    // array stays refused, as before.
+    bool hasRow = false;
+    if (mode == "r")
+      if (const bpfmlir::ProgramAttachInfo *ar = bpfmlir::lookupProgramAttach(*info, programAttachOf(prog)))
+        hasRow = mlir::bpfabi::lookupCtxAccess(info->progType, bpfmlir::attachTypeOf(*ar, programAttachOf(prog)), strct, field, mode);
+    if (mode != "r")
+      return op->emitOpError() << strct << "." << field << " is a fixed-length array — element writes are not supported";
+    if (!hasRow)
+      return op->emitOpError() << strct << "." << field << " is a fixed-length array — element reads are not supported";
+    if (!index)
+      return op->emitOpError() << strct << "." << field << " is a fixed-length array of " << f->count
+                               << " elements — read one element with a constant index (\"" << field << "\"[i], i in 0.." << f->count - 1
+                               << ")";
+    if (static_cast<int64_t>(*index) < 0 || *index >= f->count)
+      return op->emitOpError() << "index " << static_cast<int64_t>(*index) << " of " << strct << "." << field << " is out of range (0.."
+                               << f->count - 1 << ")";
   }
   // expected_attach_type comes from the program's attachment row, validated there.
   const bpfmlir::ProgramAttachInfo *arow = bpfmlir::lookupProgramAttach(*info, programAttachOf(prog));
@@ -2221,6 +2549,140 @@ LogicalResult SkbCgroupIdOp::verify() { return verifyWave3Op(*this, getCtx(), "s
 LogicalResult SkbAncestorCgroupIdOp::verify() { return verifyWave3Op(*this, getCtx(), "skb.ancestor_cgroup_id"); }
 LogicalResult SockOpsCbFlagsSetOp::verify() { return verifyWave3Op(*this, getCtx(), "sock_ops.cb_flags_set"); }
 
+// TCP header options (sock_ops): the place is the wave-3 one (own entry
+// context, not in a loop, static function or helper callback); the option
+// literal and the search key are checked here.
+static constexpr int64_t kOptBufMin = 2, kOptBufMax = 40; // TCP option space is 40 bytes; an option is at least kind + length.
+
+LogicalResult OptBufType::verify(function_ref<InFlightDiagnostic()> emitError, int64_t size) {
+  if (size < kOptBufMin || size > kOptBufMax)
+    return emitError() << "!ebpf.opt_buf size " << size << " is outside " << kOptBufMin << ".." << kOptBufMax;
+  return success();
+}
+
+LogicalResult SockOpsReserveHdrOptOp::verify() { return verifyWave3Op(*this, getCtx(), "sock_ops.hdr_opt"); }
+
+LogicalResult SockOpsStoreHdrOptOp::verify() {
+  if (failed(verifyWave3Op(*this, getCtx(), "sock_ops.hdr_opt")))
+    return failure();
+  StringRef opt = getOption();
+  int64_t n = static_cast<int64_t>(opt.size());
+  if (n < kOptBufMin || n > kOptBufMax)
+    return emitOpError() << "option literal is " << n << " bytes; it must be " << kOptBufMin << ".." << kOptBufMax;
+  unsigned kind = static_cast<unsigned char>(opt[0]), len = static_cast<unsigned char>(opt[1]);
+  if (kind == 0 || kind == 1)
+    return emitOpError() << "option kind " << kind << (kind == 0 ? " (EOL)" : " (NOP)") << " cannot be stored";
+  if (len != static_cast<unsigned>(n))
+    return emitOpError() << "option length byte is " << len << " but the literal is " << n
+                         << " bytes (byte 1 must equal the length, so the literal is one whole option)";
+  if ((kind == 253 || kind == 254) && n < 4)
+    return emitOpError() << "option kind " << kind << " (experimental) needs at least 4 bytes (kind, length and a 16-bit magic), got " << n;
+  return success();
+}
+
+// The key length the lowering writes: {K, 0} for a plain kind, {K, 4, M16} or
+// {K, 6, M32} for kinds 253 / 254.
+static int64_t hdrOptKeyLen(int64_t magicWidth) { return 2 + magicWidth; }
+
+LogicalResult SockOpsLoadHdrOptOp::verify() {
+  if (failed(verifyWave3Op(*this, getCtx(), "sock_ops.hdr_opt")))
+    return failure();
+  int64_t kind = getKindAttr().getInt(), width = getMagicWidthAttr().getInt(), magic = getMagic();
+  int64_t n = getBuf().getType().getSize();
+  if (kind < 0 || kind > 255)
+    return emitOpError() << "kind " << kind << " is outside 0..255 (one byte)";
+  if (kind == 0 || kind == 1)
+    return emitOpError() << "kind " << kind << (kind == 0 ? " (EOL)" : " (NOP)") << " cannot be searched";
+  if (width != 0 && width != 2 && width != 4)
+    return emitOpError() << "magic_width " << width << " is not 0, 2 or 4";
+  bool exp = kind == 253 || kind == 254;
+  if (exp && width == 0)
+    return emitOpError() << "kind " << kind << " (experimental) needs magic16 or magic32";
+  if (!exp && width != 0)
+    return emitOpError() << (width == 2 ? "magic16" : "magic32") << " is only for kinds 253 and 254, not " << kind;
+  if (magic < 0)
+    return emitOpError() << "magic " << magic << " is negative";
+  if (width == 0 && magic != 0)
+    return emitOpError() << "magic " << magic << " without a width (magic_width 0)";
+  if (width == 2 && magic > 0xffff)
+    return emitOpError() << "magic16 " << magic << " exceeds 0xffff";
+  if (width == 4 && magic > 0xffffffffLL)
+    return emitOpError() << "magic32 " << magic << " exceeds 0xffffffff";
+  if (n < hdrOptKeyLen(width))
+    return emitOpError() << "len " << n << " is shorter than the " << hdrOptKeyLen(width) << "-byte search key";
+  for (OpOperand &use : getBuf().getUses())
+    if (!isa<OptBufLoadOp>(use.getOwner()))
+      return use.getOwner()->emitOpError()
+             << "uses a !ebpf.opt_buf; its only use is ebpf.opt_buf.load (not a block or loop argument, a function argument, a "
+                "yielded, stored or passed value)";
+  return success();
+}
+
+ParseResult SockOpsLoadHdrOptOp::parse(OpAsmParser &parser, OperationState &result) {
+  OpAsmParser::UnresolvedOperand ctx;
+  int64_t kind = 0, magic = 0, len = 0, width = 0;
+  if (parser.parseOperand(ctx) || parser.parseKeyword("kind"))
+    return failure();
+  llvm::SMLoc kindLoc = parser.getCurrentLocation();
+  if (parser.parseInteger(kind))
+    return failure();
+  // The kind is stored as i32. Check the parsed 64-bit value before narrowing it, or a value such as 2^32 + 2
+  // would wrap to a valid kind. The verifier owns the 0..255 rule; this refuses with the same text anything that
+  // does not fit in the attribute.
+  if (kind < std::numeric_limits<int32_t>::min() || kind > std::numeric_limits<int32_t>::max())
+    return parser.emitError(kindLoc) << "kind " << kind << " is outside 0..255 (one byte)";
+  if (succeeded(parser.parseOptionalKeyword("magic16"))) {
+    width = 2;
+    if (parser.parseInteger(magic))
+      return failure();
+  } else if (succeeded(parser.parseOptionalKeyword("magic32"))) {
+    width = 4;
+    if (parser.parseInteger(magic))
+      return failure();
+  }
+  bool syn = succeeded(parser.parseOptionalKeyword("syn"));
+  llvm::SMLoc lenLoc = parser.getCurrentLocation();
+  if (parser.parseKeyword("len") || parser.parseInteger(len) || parser.parseOptionalAttrDict(result.attributes))
+    return failure();
+  Type ctxType, statusType, bufType;
+  if (parser.parseColon() || parser.parseType(ctxType) || parser.parseArrow() || parser.parseType(statusType) || parser.parseComma() ||
+      parser.parseType(bufType))
+    return failure();
+  auto ob = dyn_cast<OptBufType>(bufType);
+  if (!ob)
+    return parser.emitError(lenLoc) << "the second result must be !ebpf.opt_buf<N>";
+  if (ob.getSize() != len)
+    return parser.emitError(lenLoc) << "len " << len << " does not match the result type " << bufType;
+  Builder &b = parser.getBuilder();
+  result.addAttribute("kind", b.getI32IntegerAttr(static_cast<int32_t>(kind)));
+  result.addAttribute("magic_width", b.getI32IntegerAttr(static_cast<int32_t>(width)));
+  result.addAttribute("magic", b.getI64IntegerAttr(magic));
+  if (syn)
+    result.addAttribute("syn", b.getUnitAttr());
+  if (parser.resolveOperand(ctx, ctxType, result.operands))
+    return failure();
+  result.addTypes({statusType, bufType});
+  return success();
+}
+
+void SockOpsLoadHdrOptOp::print(OpAsmPrinter &p) {
+  p << " " << getCtx() << " kind " << getKind();
+  if (getMagicWidth() == 2 || getMagicWidth() == 4)
+    p << llvm::format(getMagicWidth() == 2 ? " magic16 0x%04llx" : " magic32 0x%08llx", static_cast<unsigned long long>(getMagic()));
+  if (getSyn())
+    p << " syn";
+  p << " len " << getBuf().getType().getSize();
+  p.printOptionalAttrDict((*this)->getAttrs(), {"kind", "magic_width", "magic", "syn"});
+  p << " : " << getCtx().getType() << " -> " << getStatus().getType() << ", " << getBuf().getType();
+}
+
+LogicalResult OptBufLoadOp::verify() {
+  int64_t n = getBuf().getType().getSize();
+  if (getIndex() < 0 || getIndex() >= n)
+    return emitOpError() << "index " << getIndex() << " is outside 0.." << n - 1 << " of " << getBuf().getType();
+  return success();
+}
+
 // the closed option table; the placement rules are the wave-3 ones.
 static LogicalResult verifySockOption(Operation *op, Value ctx, StringRef name, bool forGet, StringRef tag = "sock_ops.sockopt") {
   if (failed(verifyWave3Op(op, ctx, tag)))
@@ -2256,6 +2718,26 @@ static LogicalResult verifySockAddrOption(Operation *op, Value ctx, StringRef na
 LogicalResult SockAddrSetsockoptOp::verify() { return verifySockAddrOption(*this, getCtx(), getOption(), false); }
 
 LogicalResult SockAddrGetsockoptOp::verify() { return verifySockAddrOption(*this, getCtx(), getOption(), true); }
+
+// bpf_bind is offered only at the connect hooks; the address family is the
+// op's own, so bind4 needs connect4 (written or the omitted default) and bind6
+// needs connect6.
+static LogicalResult verifySockAddrBind(Operation *op, Value ctx, bool v6) {
+  if (failed(verifyWave3Op(op, ctx, "sock_addr.bind")))
+    return failure();
+  std::optional<StringRef> attach = op->getParentOfType<ProgramOp>().getAttach();
+  bool ok = v6 ? (attach && *attach == "connect6") : (!attach || *attach == "connect4");
+  if (!ok)
+    return op->emitOpError() << (v6 ? "requires attach \"connect6\" written on the program"
+                                    : "requires attach \"connect4\" (written or omitted)")
+                             << " (bpf_bind is offered only at connect, with the op's own address family), not "
+                             << (attach ? ("attach \"" + *attach + "\"").str() : std::string("no attach"));
+  return success();
+}
+
+LogicalResult SockAddrBind4Op::verify() { return verifySockAddrBind(*this, getCtx(), false); }
+
+LogicalResult SockAddrBind6Op::verify() { return verifySockAddrBind(*this, getCtx(), true); }
 
 // the closed string-option table and the constant name's bytes.
 LogicalResult SockOpsSetsockoptNameOp::verify() {
@@ -3342,6 +3824,14 @@ LogicalResult YieldOp::verify() {
       return emitOpError() << "yielded types do not match ebpf.sock.ref_check results";
     return success();
   }
+  if (auto c = dyn_cast<SkCheckOp>((*this)->getParentOp())) {
+    for (Type t : getResults().getTypes())
+      if (!isa<IntegerType>(t))
+        return emitOpError() << "only scalar integers may escape ebpf.sk.check (a borrowed socket cannot leave its region)";
+    if (getResults().getTypes() != c.getResultTypes())
+      return emitOpError() << "yielded types do not match ebpf.sk.check results";
+    return success();
+  }
 
   // kref.check yields cannot escape ownership beyond present; result types match parent.
   if (auto kc = dyn_cast<KRefCheckOp>((*this)->getParentOp())) {
@@ -4295,7 +4785,7 @@ static LogicalResult verifyStrBufUses(Operation *def, Value v) {
     // rules held on the input; ebpf-compile input has no cf ops).
     if (u->getName().getDialectNamespace() == "cf")
       continue;
-    if (isa<ScxDumpOp>(u)) { // The %s position is ScxDumpOp's (scxFormat).
+    if (isa<ScxDumpOp, StrBufEqOp, StrBufStrtolOp, StrBufStrtoulOp>(u)) { // The %s position is ScxDumpOp's (scxFormat).
       if (strBufBoundary(u) != strBufBoundary(def))
         return u->emitOpError() << "uses the !ebpf.str_buf of '" << def->getName()
                                 << "' across a loop, iterator, callback, RCU section or function boundary";
@@ -4310,19 +4800,22 @@ static LogicalResult verifyStrBufUses(Operation *def, Value v) {
       }
     }
     return u->emitOpError() << "uses a !ebpf.str_buf; it may only be an ebpf.scx.dump argument at a %s conversion or yielded "
-                               "from ebpf.if / ebpf.kptr.check / ebpf.kref.check / ebpf.ref.check";
+                               "from ebpf.if / ebpf.kptr.check / ebpf.kref.check / ebpf.ref.check, or be an ebpf.str_buf.eq / "
+                               "strtol / strtoul operand";
   }
   return success();
 }
-// The size and the place: a sched_ext program body and its merge regions only
-// (ebpf-verify-schema narrows it to the dump members, as scx.dump).
-static LogicalResult verifyStrBufSize(Operation *op, StrBufType t) {
+// The size and the place: the body of a program whose kind allows the
+// producer's tag, and its merge regions only. The literal and the kernel read
+// take "scx" (ebpf-verify-schema narrows them to the dump members, as
+// scx.dump); the sysctl readers take "sysctl.read".
+static LogicalResult verifyStrBufSize(Operation *op, StrBufType t, StringRef tag = "scx") {
   if (t.getSize() < 1 || t.getSize() > 64)
     return op->emitOpError() << "makes a !ebpf.str_buf of " << t.getSize() << " bytes; the size is 1..64";
   Operation *top = strBufBoundary(op);
   auto prog = dyn_cast_or_null<ProgramOp>(top);
-  if (!prog || !bpfmlir::kindAllows(prog.getKind(), "scx"))
-    return op->emitOpError() << "is only in the body of a " << bpfmlir::kindsAllowing("scx")
+  if (!prog || !bpfmlir::kindAllows(prog.getKind(), tag))
+    return op->emitOpError() << "is only in the body of a " << bpfmlir::kindsAllowing(tag)
                              << " program and its ebpf.if / ebpf.kptr.check / ebpf.kref.check / ebpf.ref.check regions (not '"
                              << (top ? top->getName().getStringRef() : StringRef("module")) << "')";
   return success();
@@ -4348,6 +4841,117 @@ LogicalResult KernelReadStrBufOp::verify() {
     return failure();
   return verifyStrBufUses(*this, getBuf());
 }
+
+// The sysctl readers: the program's own entry ctx of a sysctl.read kind, then
+// the str_buf size, place (no loop / func / callback between the op and the
+// program) and uses.
+static LogicalResult verifySysctlRead(Operation *op, Value ctx, Value buf) {
+  auto prog = op->getParentOfType<ProgramOp>();
+  auto ct = cast<ContextType>(ctx.getType());
+  if (!prog || !bpfmlir::kindAllows(prog.getKind(), "sysctl.read") || ct.getKind() != prog.getKind() ||
+      prog.getBody().empty() || prog.getBody().front().getNumArguments() == 0 ||
+      ctx != prog.getBody().front().getArgument(0) || op->getParentOfType<SubprogramOp>() ||
+      op->getParentOfType<LoopCallbackOp>())
+    return op->emitOpError("requires the own entry context of a " + bpfmlir::kindsAllowing("sysctl.read") + " program");
+  if (op->getParentOfType<LoopOp>())
+    return op->emitOpError("is not allowed inside ebpf.loop");
+  if (failed(verifyStrBufSize(op, cast<StrBufType>(buf.getType()), "sysctl.read")))
+    return failure();
+  return verifyStrBufUses(op, buf);
+}
+LogicalResult SysctlGetNameOp::verify() { return verifySysctlRead(*this, getCtx(), getBuf()); }
+LogicalResult SysctlGetCurrentValueOp::verify() { return verifySysctlRead(*this, getCtx(), getBuf()); }
+LogicalResult SysctlGetNewValueOp::verify() { return verifySysctlRead(*this, getCtx(), getBuf()); }
+
+// v's reaching producers. At stage ① a merge is an op result (the yields of
+// the merge's regions); after stage ② it is a block argument (the operands the
+// predecessors' branches pass). seen guards a cycle through a loop's blocks.
+static Operation *refusedProducer(Value v, bool allArms, llvm::DenseSet<Value> &seen) {
+  if (!seen.insert(v).second)
+    return nullptr;
+  if (auto arg = dyn_cast<BlockArgument>(v)) {
+    Block *b = arg.getOwner();
+    if (b->isEntryBlock() || b->hasNoPredecessors())
+      return b->getParentOp();
+    for (auto it = b->pred_begin(), e = b->pred_end(); it != e; ++it) {
+      auto br = dyn_cast<BranchOpInterface>((*it)->getTerminator());
+      if (!br)
+        return (*it)->getTerminator();
+      Value in = br.getSuccessorOperands(it.getSuccessorIndex())[arg.getArgNumber()];
+      if (!in)
+        return br;
+      if (Operation *bad = refusedProducer(in, allArms, seen))
+        return bad;
+      if (!allArms)
+        break;
+    }
+    return nullptr;
+  }
+  Operation *def = v.getDefiningOp();
+  if (isa<SysctlGetNameOp, SysctlGetCurrentValueOp, SysctlGetNewValueOp>(def))
+    return nullptr;
+  if (!isa<IfOp, KPtrCheckOp, KRefCheckOp, RefCheckOp>(def))
+    return def;
+  unsigned idx = cast<OpResult>(v).getResultNumber();
+  for (Region &r : def->getRegions()) {
+    for (Block &b : r) {
+      if (b.empty())
+        continue;
+      Operation *t = &b.back();
+      if (!isa<YieldOp, IfYieldOp>(t) || idx >= t->getNumOperands())
+        continue;
+      if (Operation *bad = refusedProducer(t->getOperand(idx), allArms, seen))
+        return bad;
+    }
+    if (!allArms)
+      break;
+  }
+  return nullptr;
+}
+Operation *mlir::ebpf::strBufRefusedProducer(Value v, bool allArms) {
+  llvm::DenseSet<Value> seen;
+  return refusedProducer(v, allArms, seen);
+}
+
+// The consumers: provenance first (so a buffer from another producer is named
+// by provenance, not by the place rule), then the place.
+static LogicalResult verifyStrBufConsumer(Operation *op, Value buf) {
+  if (Operation *bad = mlir::ebpf::strBufRefusedProducer(buf))
+    return op->emitOpError() << "takes a !ebpf.str_buf from '" << bad->getName()
+                             << "'; only ebpf.sysctl.get_name / get_current_value / get_new_value (which define all N "
+                                "bytes) are accepted, on every arm of a merge";
+  Operation *top = strBufBoundary(op);
+  auto prog = dyn_cast_or_null<ProgramOp>(top);
+  if (!prog || !bpfmlir::kindAllows(prog.getKind(), "str_buf.read"))
+    return op->emitOpError() << "is only in the body of a " << bpfmlir::kindsAllowing("str_buf.read")
+                             << " program and its ebpf.if / ebpf.kptr.check / ebpf.kref.check / ebpf.ref.check regions (not '"
+                             << (top ? top->getName().getStringRef() : StringRef("module")) << "')";
+  return success();
+}
+LogicalResult StrBufEqOp::verify() {
+  if (failed(verifyStrBufConsumer(*this, getBuf())))
+    return failure();
+  StringRef lit = getLiteral();
+  if (lit.contains('\0'))
+    return emitOpError() << "literal contains a NUL; it is compared as a string";
+  int64_t n = getBuf().getType().getSize();
+  if (static_cast<int64_t>(lit.size()) + 1 > n)
+    return emitOpError() << "literal of " << lit.size() << " bytes and its NUL do not fit !ebpf.str_buf<" << n
+                         << ">; the compare could never be true";
+  return success();
+}
+static LogicalResult verifyStrBufParse(Operation *op, Value buf, int64_t off, int64_t base) {
+  if (failed(verifyStrBufConsumer(op, buf)))
+    return failure();
+  int64_t n = cast<StrBufType>(buf.getType()).getSize();
+  if (off < 0 || off >= n)
+    return op->emitOpError() << "offset " << off << " is outside !ebpf.str_buf<" << n << "> (0.." << n - 1 << ")";
+  if (base != 0 && base != 8 && base != 10 && base != 16)
+    return op->emitOpError() << "base " << base << " is not one of 0, 8, 10, 16 (the bases the kernel accepts)";
+  return success();
+}
+LogicalResult StrBufStrtolOp::verify() { return verifyStrBufParse(*this, getBuf(), getOffset(), getBase()); }
+LogicalResult StrBufStrtoulOp::verify() { return verifyStrBufParse(*this, getBuf(), getOffset(), getBase()); }
 
 LogicalResult KernelReadScalarOp::verify() {
   auto prog = (*this)->getParentOfType<ProgramOp>();
@@ -4898,13 +5502,20 @@ LogicalResult EBPFDialect::verifyOperationAttribute(Operation *op, NamedAttribut
   return success();
 }
 
+// The five unix sock_addr hooks: the kfunc rewrites the unix address only
+// there (an inet address gives -EINVAL).
+static bool isUnixSockAddrAttach(StringRef attach) {
+  return attach == "connect_unix" || attach == "sendmsg_unix" || attach == "recvmsg_unix" ||
+         attach == "getpeername_unix" || attach == "getsockname_unix";
+}
+
 LogicalResult SockAddrSetSunPathOp::verify() {
   auto prog = (*this)->getParentOfType<ProgramOp>();
   if (!prog || !ownerKindAllows(*this, getCtx(), "sock_addr.set_sun_path") ||
-      prog.getAttach().value_or("") != "connect_unix" ||
+      !isUnixSockAddrAttach(prog.getAttach().value_or("")) ||
       getCtx() != prog.getBody().front().getArgument(0) ||
       (*this)->getParentOfType<SubprogramOp>() || (*this)->getParentOfType<LoopCallbackOp>())
-    return emitOpError("requires its own cgroup_sock_addr connect_unix entry context");
+    return emitOpError("requires its own cgroup_sock_addr entry context at a unix attach (connect_unix, sendmsg_unix, recvmsg_unix, getpeername_unix or getsockname_unix)");
   for (Operation *p = (*this)->getParentOp(); p && p != prog.getOperation(); p = p->getParentOp())
     if (isa<LoopOp, MapForEachOp, SpinRegionOp>(p) || p->getName().getStringRef() == "scf.if")
       return emitOpError("cannot run in a loop, callback or spin region");
@@ -5280,7 +5891,7 @@ LogicalResult RefAtomicAddOp::verify() {
 
 LogicalResult IsPresentOp::verify() {
   Type t = getValue().getType();
-  if (!isa<MaybeRefType, MaybeReservationType, KPtrOrNullType, RcuPtrOrNullType, KRefOrNullType, SockRefOrNullType>(t)) // kptr.check and kref.check.
+  if (!isa<MaybeRefType, MaybeReservationType, KPtrOrNullType, RcuPtrOrNullType, KRefOrNullType, SockRefOrNullType, SkOrNullType>(t)) // kptr.check, kref.check and sk.check.
     return emitOpError() << "operand must be !ebpf.maybe_ref<...> or "
                          << "!ebpf.maybe_reservation<...>, got " << t;
   return success();
@@ -5292,6 +5903,12 @@ LogicalResult AssumePresentOp::verify() {
   if (isa<SockRefOrNullType>(in)) {
     if (!isa<SockRefType>(out))
       return emitOpError() << "a checked socket must become !ebpf.sock_ref";
+    return success();
+  }
+  if (auto m = dyn_cast<SkOrNullType>(in)) { // the present borrowed socket of sk.check.
+    auto k = dyn_cast<SkType>(out);
+    if (!k || k.getKind() != m.getKind())
+      return emitOpError() << "a checked " << in << " must become !ebpf.sk<\"" << m.getKind() << "\">, got " << out;
     return success();
   }
   if (auto m = dyn_cast<RcuPtrOrNullType>(in)) { // present rcu_ptr from kptr.check.

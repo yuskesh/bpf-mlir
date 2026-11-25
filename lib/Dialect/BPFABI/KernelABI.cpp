@@ -157,6 +157,14 @@ constexpr KindABI kTunnelFlags[] = {
 #define BPFABI_TUNNEL_FLAG(name, value) {name, value},
 #include "KernelABITable.inc"
 };
+constexpr KindABI kSysctlFlags[] = {
+#define BPFABI_SYSCTL_FLAG(name, value) {name, value},
+#include "KernelABITable.inc"
+};
+constexpr KindABI kLoadHdrOptFlags[] = {
+#define BPFABI_LOAD_HDR_OPT_FLAG(name, value) {name, value},
+#include "KernelABITable.inc"
+};
 constexpr mlir::bpfabi::TunnelFieldABI kTunnelFields[] = {
 #define BPFABI_TUNNEL_FIELD(view, name, offset, elem, count) {view, name, offset, elem, count},
 #include "KernelABITable.inc"
@@ -181,6 +189,16 @@ constexpr KindABI kSkLookupNetns[] = {
 };
 constexpr mlir::bpfabi::SockTupleFieldABI kSockTupleFields[] = {
 #define BPFABI_SOCK_TUPLE_FIELD(family, name, offset, elem, count) {family, name, offset, elem, count},
+#include "KernelABITable.inc"
+};
+
+// AF_INET / AF_INET6 and the members of struct sockaddr_in / sockaddr_in6.
+constexpr KindABI kAddrFamilies[] = {
+#define BPFABI_ADDR_FAMILY(name, value) {name, value},
+#include "KernelABITable.inc"
+};
+constexpr mlir::bpfabi::SockAddrFieldABI kSockAddrFields[] = {
+#define BPFABI_SOCKADDR_FIELD(st, name, offset, bytes) {st, name, offset, bytes},
 #include "KernelABITable.inc"
 };
 
@@ -254,6 +272,10 @@ constexpr StructFieldABI kStructFields[] = {
 };
 constexpr CtxAccessABI kCtxAccess[] = {
 #define BPFABI_CTX_ACCESS(ptype, atype, strct, field, mode, bytes) {ptype, atype, strct, field, mode, bytes},
+#include "KernelABITable.inc"
+};
+constexpr SockAccessABI kSockAccess[] = {
+#define BPFABI_SOCK_ACCESS(kind, strct, field, bytes) {kind, strct, field, bytes},
 #include "KernelABITable.inc"
 };
 // Context pointer pointees are abi/ctxaccess.tsv column eight (btf).
@@ -443,6 +465,24 @@ std::optional<int64_t> mlir::bpfabi::lookupSkLookupNetns(llvm::StringRef name) {
   return lookupKind(kSkLookupNetns, name);
 }
 llvm::ArrayRef<mlir::bpfabi::SockTupleFieldABI> mlir::bpfabi::sockTupleFields() { return kSockTupleFields; }
+std::optional<int64_t> mlir::bpfabi::lookupAddrFamily(llvm::StringRef name) { return lookupKind(kAddrFamilies, name); }
+const mlir::bpfabi::SockAddrFieldABI *mlir::bpfabi::lookupSockAddrField(llvm::StringRef structName, llvm::StringRef name) {
+  for (const SockAddrFieldABI &f : kSockAddrFields)
+    if (f.Struct == structName && f.Name == name)
+      return &f;
+  return nullptr;
+}
+std::optional<int64_t> mlir::bpfabi::sockAddrSize(llvm::StringRef structName) {
+  std::optional<int64_t> end;
+  for (const SockAddrFieldABI &f : kSockAddrFields)
+    if (f.Struct == structName && (!end || f.Offset + f.Bytes > *end))
+      end = f.Offset + f.Bytes;
+  return end;
+}
+
+std::optional<int64_t> mlir::bpfabi::lookupSysctlFlag(llvm::StringRef name) { return lookupKind(kSysctlFlags, name); }
+
+std::optional<int64_t> mlir::bpfabi::lookupLoadHdrOptFlag(llvm::StringRef name) { return lookupKind(kLoadHdrOptFlags, name); }
 
 std::optional<int64_t> mlir::bpfabi::lookupTunnelFlag(llvm::StringRef name) {
   if (name == "none")
@@ -683,6 +723,21 @@ const CtxAccessABI *mlir::bpfabi::lookupCtxAccess(llvm::StringRef progType, llvm
     if (a.progType == progType && a.attachType == attachType && a.strct == strct && a.field == field && a.mode == mode)
       return &a;
   return nullptr;
+}
+
+const SockAccessABI *mlir::bpfabi::lookupSockAccess(llvm::StringRef kind, llvm::StringRef field) {
+  for (const SockAccessABI &a : kSockAccess)
+    if (a.kind == kind && a.field == field)
+      return &a;
+  return nullptr;
+}
+
+std::vector<SockAccessABI> mlir::bpfabi::sockAccessOf(llvm::StringRef kind) {
+  std::vector<SockAccessABI> out;
+  for (const SockAccessABI &a : kSockAccess)
+    if (a.kind == kind)
+      out.push_back(a);
+  return out;
 }
 
 const CtxBTFPtrABI *mlir::bpfabi::lookupCtxBTFPtr(llvm::StringRef progType, llvm::StringRef attachType, llvm::StringRef strct,

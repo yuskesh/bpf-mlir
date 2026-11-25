@@ -1,0 +1,11 @@
+{
+  "result": "map_mismatch",
+  "problems": [
+    {
+      "map": "uei",
+      "field": "decl",
+      "declared": "global section \"data\" needs a record",
+      "elf": ""
+    }
+  ]
+}

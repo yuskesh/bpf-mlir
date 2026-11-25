@@ -1,4 +1,4 @@
 {
   "result": "error",
-  "error": "map \"counts\": map kind \"cgroup_storage_deprecated\" (BPF_MAP_TYPE_CGROUP_STORAGE_DEPRECATED) is deprecated by the kernel and not supported — use \"cgrp_storage\" (BPF_MAP_TYPE_CGRP_STORAGE — cgroup local storage, ebpf.storage.get / ebpf.storage.delete with the cgroup as the owner) (kernel-source audit)"
+  "error": "map \"counts\": map kind \"cgroup_storage_deprecated\" (BPF_MAP_TYPE_CGROUP_STORAGE_DEPRECATED) is a UAPI alias name and not accepted as a spelling — use \"cgroup_storage\" (the same map type 19 under its UAPI alias name; the schema spells it \"cgroup_storage\") (kernel-source audit)"
 }

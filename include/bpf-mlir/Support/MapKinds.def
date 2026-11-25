@@ -63,5 +63,7 @@ EBPF_MAP_KIND(CgroupArray,    "cgroup_array",     true)
 // (MLIR none for both, like keyless maps' key), used only to derive the
 // window base; checkMapKind rejects the ordinary map.* operations.
 EBPF_MAP_KIND(Arena,          "arena",            true)
+EBPF_MAP_KIND(CgroupStorage,  "cgroup_storage",   true)  // Attach-time cgroup storage: only ebpf.cgroup_storage.get.
+EBPF_MAP_KIND(PerCpuCgroupStorage, "percpu_cgroup_storage", true)
 
 #undef EBPF_MAP_KIND

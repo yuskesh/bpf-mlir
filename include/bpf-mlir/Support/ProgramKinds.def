@@ -35,17 +35,17 @@
 // clang-format off
 // NAME          PTYPE        ATTACH        ARCH   PACKET           CTX          SIG       OPS                                                        DONE
 EBPF_PROGRAM_KIND("xdp",       "xdp",       None,         false, "data,data_end",  "xdp_md",    None,     "packet.store xdp.adjust redirect_map tail_call timer spin sock.map_lookup sock.map_delete devmap.lookup xsk.lookup xdp.bytes csum.diff fib.lookup sock.lookup", std::nullopt)
-EBPF_PROGRAM_KIND("tp_btf",    "tracing",   Tracepoint,   false, "-", "-",         TpArgs,   "kptr.addr ctx.arg timer spin scx.dsq_reenq ctx.func_arg ctx.func_arg_cnt",                        mlir::bpfabi::kTpBtfDoneValue)  // OPS scx.dsq_reenq (the one sched_ext kfunc op a tp_btf program may call)
-EBPF_PROGRAM_KIND("fentry",    "tracing",   KernelFunc,   false, "-", "-",         FuncArgs, "kptr.addr ctx.arg perf.output stack.kernel_id stack.user_id timer spin ctx.func_ip ctx.func_arg ctx.func_arg_cnt kernel.d_path task.find_vma", mlir::bpfabi::kFentryDoneValue)
-EBPF_PROGRAM_KIND("fexit",     "tracing",   KernelFunc,   false, "-", "-",         FuncRet,  "kptr.addr ctx.retval ctx.func_ret timer spin ctx.func_ip ctx.func_arg ctx.func_arg_cnt",                                   mlir::bpfabi::kFentryDoneValue)
+EBPF_PROGRAM_KIND("tp_btf",    "tracing",   Tracepoint,   false, "-", "-",         TpArgs,   "kptr.addr ctx.arg timer spin scx.dsq_reenq ctx.func_arg ctx.func_arg_cnt sk.to_btf",                        mlir::bpfabi::kTpBtfDoneValue)  // OPS scx.dsq_reenq (the one sched_ext kfunc op a tp_btf program may call)
+EBPF_PROGRAM_KIND("fentry",    "tracing",   KernelFunc,   false, "-", "-",         FuncArgs, "kptr.addr ctx.arg perf.output stack.kernel_id stack.user_id timer spin ctx.func_ip ctx.func_arg ctx.func_arg_cnt kernel.d_path task.find_vma sk.to_btf", mlir::bpfabi::kFentryDoneValue)
+EBPF_PROGRAM_KIND("fexit",     "tracing",   KernelFunc,   false, "-", "-",         FuncRet,  "kptr.addr ctx.retval ctx.func_ret timer spin ctx.func_ip ctx.func_arg ctx.func_arg_cnt sk.to_btf",                                   mlir::bpfabi::kFentryDoneValue)
 EBPF_PROGRAM_KIND("kprobe",    "kprobe",    KernelFunc,   true,  "-", "-",         Probe,    "kprobe.arg kernel.read_scalar stack.user_id ctx.func_ip ctx.stack str.snprintf",             mlir::bpfabi::kKprobeDoneValue)
 EBPF_PROGRAM_KIND("uprobe",    "kprobe",    UserSymbol,   true,  "-", "-",         Probe,    "uprobe.arg user.read user.read_str stack.user_id ctx.func_ip",                  mlir::bpfabi::kKprobeDoneValue)
-EBPF_PROGRAM_KIND("sched_cls", "sched_cls", TcxDirection, false, "data,data_end",  "__sk_buff", None,     "trace.printk redirect tc.mutation skb.load_bytes skb.adjust_room skb.resize skb.meta skb.datapath csum.diff redirect.neigh redirect.peer skb.socket_uid skb.cgroup_id skb.ancestor_cgroup_id sock.lookup", std::nullopt)
+EBPF_PROGRAM_KIND("sched_cls", "sched_cls", TcxDirection, false, "data,data_end",  "__sk_buff", None,     "trace.printk redirect tc.mutation skb.load_bytes skb.adjust_room skb.resize skb.meta skb.datapath csum.diff redirect.neigh redirect.peer skb.socket_uid skb.cgroup_id skb.ancestor_cgroup_id sock.lookup skb.sk skb.socket_classid", std::nullopt)
 // __sk_buff families: socket_filter rejects packet access at load;
 // flow_dissector exposes packet data without integer context fields.
 EBPF_PROGRAM_KIND("socket_filter",  "socket_filter",  None,            false, "-", "__sk_buff", None, "skb.socket_uid", std::nullopt)
 EBPF_PROGRAM_KIND("sched_act",      "sched_act",      None,            false, "data,data_end",  "__sk_buff", None, "", std::nullopt)
-EBPF_PROGRAM_KIND("cgroup_skb",     "cgroup_skb",     CgroupDirection, false, "data,data_end",  "__sk_buff", None, "skb.cgroup_id skb.ancestor_cgroup_id", std::nullopt)
+EBPF_PROGRAM_KIND("cgroup_skb",     "cgroup_skb",     CgroupDirection, false, "data,data_end",  "__sk_buff", None, "skb.cgroup_id skb.ancestor_cgroup_id cgroup_storage skb.sk sk.cgroup_id sock.lookup", std::nullopt)
 EBPF_PROGRAM_KIND("lwt_in",         "lwt_in",         None,            false, "data,data_end",  "__sk_buff", None, "", std::nullopt)
 EBPF_PROGRAM_KIND("lwt_out",        "lwt_out",        None,            false, "data,data_end",  "__sk_buff", None, "", std::nullopt)
 EBPF_PROGRAM_KIND("lwt_xmit",       "lwt_xmit",       None,            false, "data,data_end",  "__sk_buff", None, "redirect", std::nullopt)
@@ -68,19 +68,19 @@ EBPF_PROGRAM_KIND("fmod_ret",  "tracing",   KernelFunc, false, "-", "-",        
 // compile conservatively rejects bool-hook return one. HookArgs supports
 // nullable struct pointers, integers and null. With schema args, ObjectEmitter
 // emits trace_lsm/farg companions; otherwise retain the generic attachment row.
-EBPF_PROGRAM_KIND("lsm",       "lsm",       LsmHook,      false, "-",   "-",         HookArgs, "ctx.arg",                                                 mlir::bpfabi::kLsmDoneValue)
+EBPF_PROGRAM_KIND("lsm",       "lsm",       LsmHook,      false, "-",   "-",         HookArgs, "ctx.arg sk.to_btf",                                                 mlir::bpfabi::kLsmDoneValue)
 // Cgroup socket hooks use distinct section and ABI attach-type spellings,
 // so each hook needs an attachment row with its own verdict range.
 // sock_ops deny discards the reply and returns -1 to the caller (tcp_call_bpf);
 // it does not stop connection establishment from a callback.
-EBPF_PROGRAM_KIND("cgroup_sock",      "cgroup_sock",      CgroupHook, false, "-", "bpf_sock",      None, "cgroup.retval", std::nullopt)
-EBPF_PROGRAM_KIND("cgroup_sock_addr", "cgroup_sock_addr", CgroupHook, false, "-", "bpf_sock_addr", None, "sock_addr.set_sun_path cgroup.retval sock_addr.sockopt", std::nullopt)
-EBPF_PROGRAM_KIND("sock_ops",         "sock_ops",         None,       false, "-", "bpf_sock_ops",  None, "sock.map_update sock_ops.cb_flags_set sock_ops.sockopt", std::nullopt)  // Cgroup device/sysctl/sockopt verdicts are deny=0/allow=1 (verifier 0..1).
+EBPF_PROGRAM_KIND("cgroup_sock",      "cgroup_sock",      CgroupHook, false, "-", "bpf_sock",      None, "cgroup.retval cgroup_storage", std::nullopt)
+EBPF_PROGRAM_KIND("cgroup_sock_addr", "cgroup_sock_addr", CgroupHook, false, "-", "bpf_sock_addr", None, "sock_addr.set_sun_path cgroup.retval sock_addr.sockopt sock_addr.bind cgroup_storage", std::nullopt)
+EBPF_PROGRAM_KIND("sock_ops",         "sock_ops",         None,       false, "-", "bpf_sock_ops",  None, "sock.map_update sock_ops.cb_flags_set sock_ops.sockopt sock_ops.hdr_opt cgroup_storage", std::nullopt)  // Cgroup device/sysctl/sockopt verdicts are deny=0/allow=1 (verifier 0..1).
 // The generic requirement carries the ABI attach type and cgroup target kind;
 // its FD is a loader input. Sockopt packet bounds use optval/optval_end.
-EBPF_PROGRAM_KIND("cgroup_device",  "cgroup_device",  None,        false, "-",                 "bpf_cgroup_dev_ctx", None, "cgroup.retval", std::nullopt)
-EBPF_PROGRAM_KIND("cgroup_sysctl",  "cgroup_sysctl",  None,        false, "-",                 "bpf_sysctl",         None, "sysctl.set cgroup.retval", std::nullopt)
-EBPF_PROGRAM_KIND("cgroup_sockopt", "cgroup_sockopt", SockoptHook, false, "optval,optval_end", "bpf_sockopt",        None, "packet.store cgroup.retval", std::nullopt) // Sockopt writes require checked entry-program optval; ABI rejects static funcs.
+EBPF_PROGRAM_KIND("cgroup_device",  "cgroup_device",  None,        false, "-",                 "bpf_cgroup_dev_ctx", None, "cgroup.retval cgroup_storage", std::nullopt)
+EBPF_PROGRAM_KIND("cgroup_sysctl",  "cgroup_sysctl",  None,        false, "-",                 "bpf_sysctl",         None, "sysctl.set sysctl.read str_buf.read cgroup.retval cgroup_storage", std::nullopt)
+EBPF_PROGRAM_KIND("cgroup_sockopt", "cgroup_sockopt", SockoptHook, false, "optval,optval_end", "bpf_sockopt",        None, "packet.store cgroup.retval cgroup_storage", std::nullopt) // Sockopt writes require checked entry-program optval; ABI rejects static funcs.
 // lwt_seg6local is End.BPF in a netlink route, not a link, with lwt context rules.
 // Redirect is meaningful after seg6_action sets dst; lwt_reroute is not valid here.
 // lwt.seg6 exposes helpers 74..76. lwt_xmit redirect returns BPF_REDIRECT (7);
@@ -150,7 +150,7 @@ EBPF_PROGRAM_KIND("usdt",            "kprobe",    UsdtProbe,      true, "-", "-"
 // trace_lsm_cgroup/farg while retaining generic matching; without args, use only
 // the generic attachment row.
 EBPF_PROGRAM_KIND("lsm_s",           "lsm",       LsmHook,        false, "-", "-",     HookArgs, "ctx.arg sleepable",                                      mlir::bpfabi::kLsmDoneValue)
-EBPF_PROGRAM_KIND("lsm_cgroup",      "lsm",       LsmHook,        false, "-", "-",     HookArgs, "ctx.arg",                                                std::nullopt)
+EBPF_PROGRAM_KIND("lsm_cgroup",      "lsm",       LsmHook,        false, "-", "-",     HookArgs, "ctx.arg cgroup_storage",                                                std::nullopt)
 // ksyscall probes syscall entry with libbpf ksyscall/<name> sections. ProbeRet
 // avoids wrapper-register params: schema params describe syscall arguments.
 // Requirements use ksyscall <name>, then arch/ctxfield/sysarg. Readers derive

@@ -128,6 +128,15 @@ def BPFABI_CtxFieldLoadOp : BPFABI_Op<"ctx_field_load"> {
   let assemblyFormat = "$ctx $strct $field (`[` $index^ `]`)? attr-dict `:` type($ctx) `->` type($result)";
 }
 
+def BPFABI_SockFieldLoadOp : BPFABI_Op<"sock_field_load"> {
+  let summary = "read a socket-object field (bpf_sock / bpf_tcp_sock) at a fixed offset and declared width";
+  // kind is the verifier socket kind (sock_common / sock / tcp_sock); offset
+  // is the UAPI offset plus index × element width. No requirements row.
+  let arguments = (ins AnyType:$sk, StrAttr:$kind, StrAttr:$strct, StrAttr:$field, I64Attr:$offset, I64Attr:$field_bytes);
+  let results = (outs AnySignlessInteger:$result);
+  let assemblyFormat = "$sk $kind $strct $field attr-dict `:` type($sk) `->` type($result)";
+}
+
 def BPFABI_CtxFieldStoreOp : BPFABI_Op<"ctx_field_store"> {
   let summary = "write a writable context integer field at a fixed offset and declared width";
   let arguments = (ins AnyType:$ctx, StrAttr:$prog_type, StrAttr:$attach_type, StrAttr:$strct, StrAttr:$field,

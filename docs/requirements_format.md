@@ -261,7 +261,7 @@ Checking queries capabilities for each requirements row and returns an ordered l
 | Query | Rows | Meaning | Unknown answer | Other error | Caps without query | Load on Unknown |
 |---|---|---|---|---|---|---|
 | HasProgType | program | Program type exists | Checking error | Checking error | Required basic interface | Blocked by checking error |
-| HasHelper | helper | Helper usable by this program type | `helper_unknown` | Checking error | Required basic interface | Continues |
+| HasHelper | helper | Helper usable by this program type. LiveCaps reads the whole verifier log of an EINVAL helper probe and answers false only for a line naming the probed helper's exact `#<id>` with a refusal text; any other probe error stays a checking error | `helper_unknown` | Checking error | Required basic interface | Continues |
 | HasMapType | map / innermap inner kind | Map type exists | Checking error | Checking error | Required basic interface | Blocked by checking error |
 | HasTCX | attach tcx | tcx link available | `attach_tcx_unknown` | Checking error | `attach_tcx_unknown` | Continues |
 | HasNetkit | attach netkit | direction's netkit link available | `attach_netkit_unknown` | Checking error | `attach_netkit_unknown` | Continues |
@@ -600,6 +600,8 @@ Verdict policy (Unmet kinds, BlocksLoad, Unknown handling) has its own numeric v
 
 **Tightening format rules does not raise policy**: direct row-minimum checks and position-bound ordering retained acceptance of all repository ELF, while handwritten or corrupt objects can be rejected.
 
+**Helper probe clarification does not raise policy 27**: Unmet kinds, query names and Check rules are unchanged. LiveCaps's HasHelper answer becomes closer to actual behaviour: cilium's probe looks for the refusal only in the last five verifier log lines, so a kernel that prints an explanation block after the refusal line (7.3.1) gave an EINVAL error, reported as a checking error. LiveCaps now reads the whole log and answers false (the blocking `helper` Unmet) only when one line holds a refusal text ("invalid func", "program of this type cannot use helper" or "unknown func") and the probed helper's exact `#<id>` (§5). Any other probe error stays a checking error, never Unknown. The recording format is unchanged: a recording stores false for the existing `helper` key where the probe failed before.
+
 ## 10. Conformance corpus and recorded caps
 Caps 19 adds privileged `helper_target`. Its canonical key is a JSON array of eight strings: `[progType, decimal(progTypeID), attachType, target, helper, decimal(helperID), decimal(argIndex), argType]`. The initial domain is tracing/26, trace_fentry, d_path/147, arg0/path. Exactly one of diffs (empty array means success), nonempty unknown, or nonempty error is allowed. `diffs:null`, bool/text/file, malformed/noncanonical keys and duplicate JSON keys fail. Missing query/key is blocking Unknown. All target queries are recorded before returning an ordinary query error. Generic helper or attach probes never stand in for this query. Boot identity and effective probe privilege bind the recording/cache externally. Caps 18 and earlier cannot carry this query; their previous meanings remain readable.
 
@@ -817,8 +819,8 @@ Compare caller declarations from generated bindings/frontends with ELF requireme
 | `format` | Requirements version 1 lacks map definitions and must be regenerated; declared records without readable ELF BTF |
 | `record` | Declared record size/member differs from BTF STRUCT; map is record:<S>, declared/elf use table spelling |
 | `record_missing` | Declared record absent from ELF BTF |
-| `global` | Global mismatch: GLOBAL OBJECT symbol section/size; BTF DATASEC VAR offset (after .rel.BTF relocations)/size; VAR INT width/sign. elf joins layout.CheckGlobals messages with semicolon-space |
-| `global_missing_in_elf` | Declared global absent from ELF .rodata / .bss |
+| `global` | Global mismatch: GLOBAL OBJECT symbol section/size; BTF DATASEC VAR offset (after .rel.BTF relocations)/size; VAR INT width/sign, or for a data record global the VAR's STRUCT and the range at the effective offset. elf joins layout.CheckGlobals messages with semicolon-space |
+| `global_missing_in_elf` | Declared global absent from ELF .rodata / .bss (or, for a data record global, from .data) |
 | `global_undeclared` | ELF .rodata / .bss global undeclared, unless allow_undeclared_globals |
 | `inner` | Declared inner template differs from innermap or innermap absent |
 | `struct_ops` | Declared table type/name/member programs differ from ELF .struct_ops.link global or table absent |
@@ -836,6 +838,13 @@ Compare caller declarations from generated bindings/frontends with ELF requireme
 - **Omitted globals means no global checking**. **globals:[] asserts no globals**: every ELF global gives global_undeclared. Preserve empty arrays on read/write (corpus globals_empty). If present, check each declaration's symbol/DATASEC VAR/type under the global-layout rules and **all undeclared .rodata/.bss GLOBAL OBJECT symbols**, bidirectionally.
 - allow_undeclared_globals:true permits undeclared globals. **It is separate from map allow_undeclared**: map allowances, e.g. loader-internal maps, must not silently weaken global checking.
 - section is rodata/bss; type is u8…i64, optionally be suffix, which is not checked because BTF lacks endianness, as for records.
+- **Data record globals.** `{"name": "uei", "section": "data", "record": "user_exit_info"}` declares a schema data global that holds a record (sched_ext's exit record is one). record must be a key of the same document's records. The check uses the global-layout rules above, with three differences:
+  - the VAR's type, after qualifiers, must be the STRUCT named by record: the same type that the records check reads (the BTF parse already refuses two STRUCTs of one name, giving format);
+  - the declared size is records[record].size;
+  - the range is checked at the effective offset (the raw DATASEC offset plus the .rel.BTF relocation's symbol value), and an overflow of that sum is a global problem.
+
+  The members are checked by the records rules, not again here. Errors are decl: `global type with section data`, `global section "data" needs a record` (record absent, empty or null), `global record "R" is not declared in records`, and for rodata/bss `global record with section rodata` (or bss). A section other than rodata, bss or data, such as the kptr sections data:<name>, is decl. **Undeclared .data globals are not reported** (one-way, as inner): a caller that wants the check declares the global.
+- **Key presence (type and record).** In maps.json both keys are presence-based: a present key counts whatever its value is, including `""` and `null`. A Go caller of CheckMapDecls that builds GlobalDecl marks a key present by a non-empty value, because a string field cannot carry presence.
 - Compare in name order. Invalid/missing/duplicate names, section or type give decl. globals with section-only checking gives format.
 - Whether .rodata settings were Set before load is loader state, outside ELF/declaration checking (§8).
 

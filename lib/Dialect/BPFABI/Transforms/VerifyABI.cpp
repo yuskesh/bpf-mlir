@@ -256,7 +256,11 @@ CheckVerdict checkCtxField(OpT op, StringRef mode, Type valueType, std::optional
   // field_offset+index*element_width. Other fields are single, unindexed values.
   bool btfPtr = mode == "r" && isa<LLVM::LLVMPointerType>(valueType) &&
                 lookupCtxBTFPtr(op.getProgType(), op.getAttachType(), op.getStrct(), op.getField());
-  bool idxOK = f && (f->count == 0 ? index && *index >= 0 && *index < kMaxFlexCtxIndex : f->count == 1 && !index);
+  // Fixed-length arrays (count > 1) are readable element by element only
+  // with a capability row (checked through `a` below) and an index below count.
+  bool idxOK = f && (f->count == 0   ? index && *index >= 0 && *index < kMaxFlexCtxIndex
+                     : f->count == 1 ? !index
+                                     : mode == "r" && index && *index >= 0 && *index < f->count);
   int64_t want = f ? f->offset + (index ? *index * f->bytes : 0) : -1;
   bool shapeOk = idxOK && (btfPtr ? (f->kind == "ptr" && bytes == 8)
                                   : (f->kind == "int" && valueType.isInteger(static_cast<unsigned>(bytes * 8))));
@@ -266,6 +270,43 @@ CheckVerdict checkCtxField(OpT op, StringRef mode, Type valueType, std::optional
                      << op.getAttachType() << ") do not allow";
     return CheckVerdict::Rejected;
   }
+  return CheckVerdict::Verified;
+}
+
+// Socket-object field reads follow the UAPI ctxfield rows (offset, element
+// width, count) and the socket access table (kind, field, width). Each
+// mismatch is named. Fixed UAPI offsets are Verified; whether the target
+// kernel accepts the read is not judged (no requirements row).
+CheckVerdict checkSockField(SockFieldLoadOp op) {
+  auto reject = [&](const Twine &why) {
+    op.emitOpError() << "reads " << op.getKind() << " " << op.getStrct() << "." << op.getField() << " at offset "
+                     << static_cast<int64_t>(op.getOffset()) << " with " << static_cast<int64_t>(op.getFieldBytes()) << " bytes: " << why;
+    return CheckVerdict::Rejected;
+  };
+  if (!isa<LLVM::LLVMPointerType>(op.getSk().getType()))
+    return reject("the socket operand is not a pointer");
+  const SockAccessABI *a = lookupSockAccess(op.getKind(), op.getField());
+  if (!a)
+    return reject("no row of the socket access table for this kind and field");
+  if (a->strct != op.getStrct())
+    return reject("the " + op.getKind() + " rows read struct " + a->strct.str());
+  const StructFieldABI *f = lookupStructField(op.getStrct(), op.getField());
+  // Defensive: the socket access table is checked to hold integer ctxfields
+  // only, so no table row reaches this branch.
+  if (!f || f->kind != "int")
+    return reject("not an integer ctxfield of the UAPI table");
+  int64_t bytes = static_cast<int64_t>(op.getFieldBytes());
+  if (bytes != a->bytes || bytes != f->bytes)
+    return reject("the declared width is " + Twine(a->bytes) + " bytes");
+  if (!op.getResult().getType().isInteger(static_cast<unsigned>(bytes * 8)))
+    return reject("the result is not i" + Twine(bytes * 8));
+  // Compare before subtracting: off - f->offset could overflow for an offset
+  // near INT64_MIN.
+  int64_t off = static_cast<int64_t>(op.getOffset());
+  int64_t base = static_cast<int64_t>(f->offset);
+  if (off < base || (off - base) % f->bytes != 0 || (off - base) / f->bytes >= f->count)
+    return reject("not the field offset " + Twine(f->offset) +
+                  (f->count > 1 ? " plus an element index 0.." + Twine(f->count - 1) + " times " + Twine(f->bytes) : Twine("")));
   return CheckVerdict::Verified;
 }
 
@@ -417,6 +458,8 @@ struct BPFABIVerifyPass
                                 cl.getIndex() ? std::optional<int64_t>(static_cast<int64_t>(*cl.getIndex())) : std::nullopt));
       else if (auto cs = dyn_cast<CtxFieldStoreOp>(op))
         tally.add(checkCtxField(cs, "w", cs.getValue().getType()));
+      else if (auto sf = dyn_cast<SockFieldLoadOp>(op))
+        tally.add(checkSockField(sf));
       else if (auto k = dyn_cast<KprobeArgOp>(op))
         tally.add(checkKprobeArg(k));
     });

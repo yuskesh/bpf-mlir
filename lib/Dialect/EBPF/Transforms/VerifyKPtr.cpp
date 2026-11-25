@@ -98,6 +98,11 @@ struct EBPFVerifyKPtrPass : public mlir::ebpf::impl::EBPFVerifyKPtrBase<EBPFVeri
         checkKPtr(op, KPtrType::get(op->getContext(), cast<RcuPtrOrNullType>(op->getResult(0).getType()).getStructName()));
         return;
       }
+      // the networking sk.to_* casts need their result struct in @kernel (read through CO-RE).
+      if (isa<SkToTcp6Op, SkToTcpOp, SkToTcpTimewaitOp, SkToTcpRequestOp, SkToUdp6Op, SkToUnixOp>(op)) {
+        checkKPtr(op, KPtrType::get(op->getContext(), cast<KPtrOrNullType>(op->getResult(0).getType()).getStructName()));
+        return;
+      }
       // the typed current task requires task_struct in @kernel.
       if (auto cur = dyn_cast<TaskCurrentBtfOp>(op)) {
         checkKPtr(op, cur.getResult().getType());

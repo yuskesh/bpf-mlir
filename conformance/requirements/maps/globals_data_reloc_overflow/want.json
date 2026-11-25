@@ -1,0 +1,11 @@
+{
+  "result": "map_mismatch",
+  "problems": [
+    {
+      "map": "uei",
+      "field": "global",
+      "declared": "data record:user_exit_info",
+      "elf": "global uei: the DATASEC offset 512 plus the relocation symbol's value 18446744073709551360 overflows; global uei: the DATASEC offset is 512 (raw 512 + .rel.BTF; the ELF symbol is at 18446744073709551360)"
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "result": "map_mismatch",
+  "problems": [
+    {
+      "map": "fifo_sched",
+      "field": "decl",
+      "declared": "global record with section rodata",
+      "elf": ""
+    }
+  ]
+}

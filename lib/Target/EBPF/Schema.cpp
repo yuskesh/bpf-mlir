@@ -1545,9 +1545,14 @@ Expected<Schema> Schema::parseJSON(StringRef jsonText) {
     // an environmental value not embedded in ELF. Local storage also requires
     // zero: cardinality follows owners, and kernel rejects positive limits.
     const bool localStorage = bpfmlir::localStorageOwner(mapKindSpelling(m.kind)).has_value();
+    const bool cgroupStorage = bpfmlir::isCgroupStorageMapKind(mapKindSpelling(m.kind));
     if (m.kind == MapKind::PerfEventArray) {
       if (m.maxEntries != 0)
         return err(where + ": a perf_event_array map takes max_entries 0 (the loader sets it to the possible CPU count — an environment value), got " + Twine(m.maxEntries));
+    } else if (cgroupStorage) {
+      if (m.maxEntries != 0)
+        return err(where + ": a " + *kind + " map takes max_entries 0 (one value per attached cgroup and attach type, created at attach — the kernel refuses a positive max_entries), got " +
+                   Twine(m.maxEntries));
     } else if (localStorage) {
       if (m.maxEntries != 0)
         return err(where + ": a " + *kind + " map takes max_entries 0 (one value per owner object — the kernel refuses a positive max_entries), got " +
@@ -1683,6 +1688,40 @@ Expected<Schema> Schema::parseJSON(StringRef jsonText) {
         return err(where + ": a " + *kind + " map needs flags " + std::to_string(*noPrealloc) +
                    " (BPF_F_NO_PREALLOC) and no other flag — the kernel refuses it otherwise, got " + std::to_string(m.flags));
     }
+    // Attach-time cgroup storage: the key is the attachment's cgroup id (u64,
+    // one value per cgroup shared by its attach types) or a 16-byte record of
+    // exactly two members, u64 at 0 and u32 at 8 (struct bpf_cgroup_storage_key —
+    // one value per cgroup and attach type). The kernel checks the key BTF for
+    // exactly these members, so the record has no other field. Values are
+    // integers or records. Flags zero (the kernel also takes NUMA / access
+    // flags, which this compiler does not expose); no payload record.
+    if (cgroupStorage) {
+      auto isU = [](const Type &t, unsigned bits) {
+        const auto *i = std::get_if<IntType>(&t.v);
+        return i && i->bits == bits && !i->isSigned;
+      };
+      std::optional<int64_t> keySize = mlir::bpfabi::lookupUapiStructSize("bpf_cgroup_storage_key");
+      if (!keySize)
+        return err(where + ": struct bpf_cgroup_storage_key is not in the UAPI table");
+      if (const auto *rr = std::get_if<RecordRefType>(&m.key->v)) {
+        const Record *kr = nullptr;
+        for (const Record &r : s.records_)
+          if (r.symbol == rr->symbol)
+            kr = &r;
+        bool ok = kr && kr->size == static_cast<uint64_t>(*keySize) && kr->minSize == kr->size && kr->fields.size() == 2 &&
+                  kr->fields[0].offset == 0 && isU(kr->fields[0].type, 64) && kr->fields[1].offset == 8 && isU(kr->fields[1].type, 32);
+        if (!ok)
+          return err(where + ": a " + *kind + " record key must be a record of " + Twine(*keySize) +
+                     " bytes with exactly two fields, a u64 at 0 (the cgroup id) and a u32 at 8 (the attach type) — struct bpf_cgroup_storage_key; the kernel checks the key BTF for exactly these members");
+      } else if (!isU(*m.key, 64)) {
+        return err(where + ": a " + *kind + " map needs a u64 key (the cgroup id) or a " + Twine(*keySize) +
+                   "-byte record key { u64 @0, u32 @8 } (struct bpf_cgroup_storage_key)");
+      }
+      if (!std::holds_alternative<IntType>(m.value->v) && !std::holds_alternative<RecordRefType>(m.value->v))
+        return err(where + ": a " + *kind + " map needs an integer or record value");
+      if (m.flags != 0)
+        return err(where + ": a " + *kind + " map takes no flags, got " + std::to_string(m.flags));
+    }
     // queue/stack require flags zero despite wider kernel flags. bloom_filter
     // additionally permits BPF_F_ZERO_SEED.
     if (bpfmlir::isKeylessMapKind(*kind)) {
@@ -1742,6 +1781,8 @@ Expected<Schema> Schema::parseJSON(StringRef jsonText) {
     if (m.kind == MapKind::RingBuf && m.record.empty())
       return err(where + ": a ringbuf map must name the record it carries");
     if (localStorage && !m.record.empty()) // Values are key/value types, not payload records.
+      return err(where + ": a " + *kind + " map carries no record (its value type is the map's value)");
+    if (cgroupStorage && !m.record.empty())
       return err(where + ": a " + *kind + " map carries no record (its value type is the map's value)");
     if (bpfmlir::isKeylessMapKind(*kind) && !m.record.empty())
       return err(where + ": a " + *kind + " map carries no record");

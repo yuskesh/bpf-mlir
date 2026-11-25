@@ -17,6 +17,7 @@
 #include "bpf-mlir/Support/ProgramKinds.h"
 #include "bpf-mlir/Support/TraceFormat.h"
 #include "bpf-mlir/Support/Usdt.h"
+#include "llvm/ADT/TypeSwitch.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/Support/SHA256.h"
 
@@ -54,6 +55,13 @@ namespace {
 void copyGuards(mlir::Operation *from, mlir::Operation *to) {
   if (mlir::Attribute a = from->getAttr("ebpf.guards"))
     to->setAttr("ebpf.guards", a);
+}
+
+// A CO-RE op that accesses kernel BTF memory carries the name of the ebpf op it
+// lowers; bpfabi-requirements gathers them per program (with reach) for the
+// license check at emission.
+void tagBTFAccess(mlir::Operation *core, llvm::StringRef op) {
+  core->setAttr("bpfabi.btf_access", mlir::StringAttr::get(core->getContext(), op));
 }
 
 // Compiler support is exactly the ProgramKinds.def rows. Kernel helper
@@ -949,7 +957,7 @@ LogicalResult ProgramLowering::convertBody(Region &body) {
 LogicalResult ProgramLowering::convertOp(Operation &op) {
   Location loc = op.getLoc();
 
-  if (isa<SockRefCheckOp, RefCheckOp, RingbufIfReservedOp, MapAtomicAddOp, YieldOp, LoopOp, LoopYieldOp, IfOp,
+  if (isa<SockRefCheckOp, SkCheckOp, RefCheckOp, RingbufIfReservedOp, MapAtomicAddOp, YieldOp, LoopOp, LoopYieldOp, IfOp,
               IfYieldOp, BreakOp, ContinueOp, PacketCheckOp, MetaCheckOp, ArenaCheckOp, VerdictIfOp, TaskFindVmaOp, TaskFindVmaYieldOp>(op))
     return op.emitOpError() << "is a stage ① op; run ebpf-expand-regions "
                                "before convert-ebpf-to-bpfabi";
@@ -1741,6 +1749,46 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     endSpills(loc);
     return success();
   }
+  // bind4 / bind6: a zeroed struct sockaddr_in / sockaddr_in6 on the stack
+  // (an i32 array, so 4-byte aligned), the family, port and address words
+  // stored at the UAPI member offsets with the operand's own width, then
+  // bind(ctx, slot, size). Zeroing first leaves sin_zero, sin6_flowinfo and
+  // sin6_scope_id 0.
+  if (isa<SockAddrBind4Op, SockAddrBind6Op>(op)) {
+    bool v6 = isa<SockAddrBind6Op>(op);
+    StringRef st = v6 ? "sockaddr_in6" : "sockaddr_in";
+    StringRef pre = v6 ? "sin6_" : "sin_";
+    std::optional<int64_t> family = bpfabi::lookupAddrFamily(v6 ? "inet6" : "inet");
+    std::optional<int64_t> size = bpfabi::sockAddrSize(st);
+    const bpfabi::SockAddrFieldABI *famF = bpfabi::lookupSockAddrField(st, (pre + "family").str());
+    const bpfabi::SockAddrFieldABI *portF = bpfabi::lookupSockAddrField(st, (pre + "port").str());
+    const bpfabi::SockAddrFieldABI *addrF = bpfabi::lookupSockAddrField(st, (pre + "addr").str());
+    unsigned words = v6 ? 4 : 1;
+    if (!family || !size || *size % 4 != 0 || !famF || famF->Bytes != 2 || !portF || portF->Bytes != 2 ||
+        !addrF || addrF->Bytes != 4 * words)
+      return op.emitOpError() << "struct " << st << " or its address family is not in the UAPI table in the expected shape";
+    Value base = allocaFor(LLVM::LLVMArrayType::get(b_.getI32Type(), *size / 4), loc);
+    Value zero = LLVM::ConstantOp::create(b_, loc, b_.getI8Type(), b_.getI8IntegerAttr(0));
+    Value len = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(*size));
+    LLVM::MemsetOp::create(b_, loc, base, zero, len, /*isVolatile=*/false);
+    auto store = [&](Value v, int64_t off, unsigned align) {
+      Value at = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(), base,
+                                     ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(off)});
+      LLVM::StoreOp::create(b_, loc, v, at, align);
+    };
+    store(LLVM::ConstantOp::create(b_, loc, b_.getI16Type(), b_.getI16IntegerAttr(*family)), famF->Offset, 2);
+    // Operand 0 is the context and the last operand is the port; the address
+    // words are in between.
+    store(remap(op.getOperand(op.getNumOperands() - 1)), portF->Offset, 2);
+    for (unsigned i = 0; i < words; ++i)
+      store(remap(op.getOperand(1 + i)), addrF->Offset + 4 * i, 4);
+    Value n = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(*size));
+    FailureOr<Value> r = ctx_.helperCall(b_, loc, "bind", {remap(op.getOperand(0)), base, n});
+    if (failed(r))
+      return failure();
+    bind(op.getResult(0), *r);
+    return success();
+  }
   // the constant name and its NUL in a stack buffer; optlen counts the
   // NUL, so a one-byte name still has optlen 2.
   if (auto sn = dyn_cast<SockOpsSetsockoptNameOp>(op)) {
@@ -2401,6 +2449,144 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     return success();
   }
 
+  // sysctl readers: a dedicated N-byte buffer, all N bytes zeroed first
+  // (sysctl_get_name's buffer is not uninitialised memory, and the zeros keep
+  // the bytes after the NUL defined for every reader), then the helper with the
+  // constant size.
+  if (isa<SysctlGetNameOp, SysctlGetCurrentValueOp, SysctlGetNewValueOp>(op)) {
+    Value ctxArg = remap(op.getOperand(0));
+    Value bufResult = op.getResult(1);
+    int64_t n = cast<StrBufType>(bufResult.getType()).getSize();
+    Value buf = literalBuffer("", n, loc);
+    Value size = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(n));
+    FailureOr<Value> status = failure();
+    if (auto gn = dyn_cast<SysctlGetNameOp>(op)) {
+      int64_t flags = 0;
+      if (gn.getBase()) {
+        std::optional<int64_t> fv = bpfabi::lookupSysctlFlag("base_name");
+        if (!fv)
+          return op.emitOpError("the UAPI table has no sysctlflag base_name row");
+        flags = *fv;
+      }
+      Value f = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(flags));
+      status = ctx_.helperCall(b_, loc, "sysctl_get_name", {ctxArg, buf, size, f});
+    } else if (isa<SysctlGetCurrentValueOp>(op)) {
+      status = ctx_.helperCall(b_, loc, "sysctl_get_current_value", {ctxArg, buf, size});
+    } else {
+      status = ctx_.helperCall(b_, loc, "sysctl_get_new_value", {ctxArg, buf, size});
+    }
+    if (failed(status))
+      return failure();
+    bind(op.getResult(0), *status);
+    bind(bufResult, buf);
+    return success();
+  }
+
+  // TCP header options (sock_ops). store_hdr_opt writes the whole option from
+  // an L-byte stack copy of the literal; reserve_hdr_opt passes the u32 length
+  // zero-extended; both pass flags 0 (the kernel requires 0).
+  if (auto st = dyn_cast<SockOpsStoreHdrOptOp>(op)) {
+    StringRef literal = st.getOption();
+    int64_t n = static_cast<int64_t>(literal.size());
+    Value buf = literalBuffer(literal, n, loc);
+    Value size = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(n));
+    Value zero = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(0));
+    FailureOr<Value> status = ctx_.helperCall(b_, loc, "store_hdr_opt", {remap(st.getCtx()), buf, size, zero});
+    if (failed(status))
+      return failure();
+    bind(st.getStatus(), *status);
+    return success();
+  }
+  if (auto rv = dyn_cast<SockOpsReserveHdrOptOp>(op)) {
+    Value len = LLVM::ZExtOp::create(b_, loc, b_.getI64Type(), remap(rv.getLen()));
+    Value zero = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(0));
+    FailureOr<Value> status = ctx_.helperCall(b_, loc, "reserve_hdr_opt", {remap(rv.getCtx()), len, zero});
+    if (failed(status))
+      return failure();
+    bind(rv.getStatus(), *status);
+    return success();
+  }
+  // load_hdr_opt: an N-byte buffer holding the search key then zeros — {K, 0}
+  // for a plain kind, {K, 4, M16} / {K, 6, M32} (magic in network order) for
+  // kinds 253 / 254 — then the helper with size N and flags 0 or tcp_syn (the
+  // UAPI table's loadhdroptflag row). The buffer is the op's !ebpf.opt_buf.
+  if (auto ld = dyn_cast<SockOpsLoadHdrOptOp>(op)) {
+    int64_t n = ld.getBuf().getType().getSize();
+    int64_t width = ld.getMagicWidth();
+    uint64_t magic = static_cast<uint64_t>(ld.getMagic());
+    std::string key;
+    key.push_back(static_cast<char>(ld.getKind()));
+    key.push_back(static_cast<char>(width == 0 ? 0 : 2 + width));
+    for (int64_t k = width - 1; k >= 0; --k)
+      key.push_back(static_cast<char>((magic >> (8 * k)) & 0xff));
+    Value buf = literalBuffer(key, n, loc);
+    int64_t flags = 0;
+    if (ld.getSyn()) {
+      std::optional<int64_t> fv = bpfabi::lookupLoadHdrOptFlag("tcp_syn");
+      if (!fv)
+        return op.emitOpError("the UAPI table has no loadhdroptflag tcp_syn row");
+      flags = *fv;
+    }
+    Value size = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(n));
+    Value f = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(flags));
+    FailureOr<Value> status = ctx_.helperCall(b_, loc, "load_hdr_opt", {remap(ld.getCtx()), buf, size, f});
+    if (failed(status))
+      return failure();
+    bind(ld.getStatus(), *status);
+    bind(ld.getBuf(), buf);
+    return success();
+  }
+  // opt_buf.load: byte I of the buffer; no helper.
+  if (auto ol = dyn_cast<OptBufLoadOp>(op)) {
+    Value at = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(), remap(ol.getBuf()),
+                                   ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(ol.getIndex())});
+    bind(ol.getResult(), LLVM::LoadOp::create(b_, loc, b_.getI8Type(), at, 1));
+    return success();
+  }
+
+  // str_buf.eq: bytes 0..L compared with the literal and its NUL, combined with
+  // `and`; no helper.
+  if (auto eq = dyn_cast<StrBufEqOp>(op)) {
+    Value buf = remap(eq.getBuf());
+    std::string want = eq.getLiteral().str();
+    want.push_back('\0');
+    Value all;
+    for (auto [i, byte] : llvm::enumerate(want)) {
+      Value at = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(), buf,
+                                     ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(i)});
+      Value got = LLVM::LoadOp::create(b_, loc, b_.getI8Type(), at, 1);
+      Value c = LLVM::ConstantOp::create(b_, loc, b_.getI8Type(), b_.getI8IntegerAttr(static_cast<int8_t>(byte)));
+      Value same = LLVM::ICmpOp::create(b_, loc, LLVM::ICmpPredicate::eq, got, c);
+      all = all ? LLVM::AndOp::create(b_, loc, all, same).getResult() : same;
+    }
+    bind(eq.getResult(), all);
+    return success();
+  }
+
+  // str_buf.strtol / strtoul: buffer + off, constant N - off, the base, and a
+  // dedicated 8-byte result slot (the helper's uninitialised fixed-size
+  // memory), then one load of the slot.
+  if (isa<StrBufStrtolOp, StrBufStrtoulOp>(op)) {
+    bool isSigned = isa<StrBufStrtolOp>(op);
+    Value bufIn = op.getOperand(0);
+    int64_t n = cast<StrBufType>(bufIn.getType()).getSize();
+    int64_t off = isSigned ? cast<StrBufStrtolOp>(op).getOffset() : cast<StrBufStrtoulOp>(op).getOffset();
+    int64_t base = isSigned ? cast<StrBufStrtolOp>(op).getBase() : cast<StrBufStrtoulOp>(op).getBase();
+    Value at = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(), remap(bufIn),
+                                   ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(off)});
+    Value slot = allocaFor(b_.getI64Type(), loc);
+    cast<LLVM::AllocaOp>(slot.getDefiningOp()).setAlignment(8);
+    Value size = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(n - off));
+    Value flags = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(base));
+    FailureOr<Value> status = ctx_.helperCall(b_, loc, isSigned ? "strtol" : "strtoul", {at, size, flags, slot});
+    if (failed(status))
+      return failure();
+    Value value = LLVM::LoadOp::create(b_, loc, b_.getI64Type(), slot, 8);
+    bind(op.getResult(0), *status);
+    bind(op.getResult(1), value);
+    return success();
+  }
+
   // ext arguments select i64 entry registers and truncate to result width.
   if (auto ea = dyn_cast<ExtArgOp>(op)) {
     Value v = func_.getArgument(static_cast<unsigned>(ea.getIndex()));
@@ -2764,6 +2950,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     auto src = bpfabi::CoreFieldAddrOp::create(b_, loc, ctx_.ptrTy(), remap(kc.getPtr()),
                                                b_.getStringAttr(base.getStructName()), kc.getFieldAttr());
     copyGuards(&op, src);
+    tagBTFAccess(src, "ebpf.kfield.copy");
     for (int64_t i = 0; i < n; ++i) {
       Value s = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(), src.getResult(),
                                     ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(i)});
@@ -2781,6 +2968,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     auto addr = bpfabi::CoreFieldAddrOp::create(b_, loc, ctx_.ptrTy(), remap(ks.getPtr()),
                                                 b_.getStringAttr(base.getStructName()), ks.getFieldAttr());
     copyGuards(&op, addr);
+    tagBTFAccess(addr, "ebpf.kfield.store");
     unsigned bytes = cast<IntegerType>(ks.getValue().getType()).getWidth() / 8;
     LLVM::StoreOp::create(b_, loc, remap(ks.getValue()), addr.getResult(), bytes, /*isVolatile=*/true);
     return success();
@@ -2794,6 +2982,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     auto r = bpfabi::CoreFieldLoadOp::create(b_, loc, ctx_.ptrTy(), remap(kp.getPtr()),
                                              b_.getStringAttr(kp.getBaseStructName()), kp.getFieldAttr()); // kptr or kref base.
     copyGuards(&op, r);
+    tagBTFAccess(r, "ebpf.kfield.ptr");
     bind(kp.getResult(), r.getResult());
     return success();
   }
@@ -2879,6 +3068,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
         b_, loc, ld.getResult().getType(), remap(ld.getPtr()),
         b_.getStringAttr(sname), ld.getFieldAttr());
     copyGuards(&op, r); // guards of the kfield row (marker suffix at ④).
+    tagBTFAccess(r, "ebpf.kfield.load");
     bind(ld.getResult(), r.getResult());
     return success();
   }
@@ -2930,6 +3120,59 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   }
   if (auto s = dyn_cast<SockReleaseOp>(op))
     return failed(ctx_.helperCall(b_, loc, "sk_release", {remap(s.getPtr())})) ? failure() : success();
+  // The skb's socket: one volatile 8-byte load of the __sk_buff.sk pointer
+  // field at its UAPI offset (no requirements row — a pointer field).
+  if (auto sk = dyn_cast<SkbSkOp>(op)) {
+    const bpfabi::StructFieldABI *f = bpfabi::lookupStructField("__sk_buff", "sk");
+    if (!f || f->bytes != 8 || f->kind != "ptr")
+      return op.emitOpError() << "has no 8-byte pointer row __sk_buff.sk in the UAPI table";
+    Value at = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(), remap(sk.getCtx()),
+                                   ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(f->offset)});
+    bind(sk.getResult(), LLVM::LoadOp::create(b_, loc, ctx_.ptrTy(), at, /*alignment=*/8, /*isVolatile=*/true));
+    return success();
+  }
+  // A socket-object field: bpfabi.sock_field_load at the UAPI offset plus the
+  // element index, at the declared width (no helper, no requirements row).
+  if (auto sf = dyn_cast<SkFieldOp>(op)) {
+    StringRef kind = cast<SkType>(sf.getSk().getType()).getKind();
+    const bpfabi::SockAccessABI *a = bpfabi::lookupSockAccess(kind, sf.getField());
+    const bpfabi::StructFieldABI *f = a ? bpfabi::lookupStructField(a->strct, sf.getField()) : nullptr;
+    if (!f)
+      return sf.emitOpError() << "has no socket access row for " << kind << " field \"" << sf.getField() << "\"";
+    int64_t idx = sf.getIndex() ? static_cast<int64_t>(*sf.getIndex()) : 0;
+    auto l = bpfabi::SockFieldLoadOp::create(b_, loc, sf.getResult().getType(), remap(sf.getSk()), kind, a->strct, sf.getField(),
+                                            f->offset + idx * f->bytes, a->bytes);
+    bind(sf.getResult(), l.getResult());
+    return success();
+  }
+  // The socket casts, the ids and the skb's socket classid: one helper call
+  // each, the socket (or context) pointer passed unchanged.
+  {
+    StringRef helper = llvm::TypeSwitch<Operation *, StringRef>(&op)
+                           .Case<SkFullsockOp>([](auto) { return "sk_fullsock"; })
+                           .Case<SkTcpSockOp>([](auto) { return "tcp_sock"; })
+                           .Case<SkListenerOp>([](auto) { return "get_listener_sock"; })
+                           .Case<SkToTcp6Op>([](auto) { return "skc_to_tcp6_sock"; })
+                           .Case<SkToTcpOp>([](auto) { return "skc_to_tcp_sock"; })
+                           .Case<SkToTcpTimewaitOp>([](auto) { return "skc_to_tcp_timewait_sock"; })
+                           .Case<SkToTcpRequestOp>([](auto) { return "skc_to_tcp_request_sock"; })
+                           .Case<SkToUdp6Op>([](auto) { return "skc_to_udp6_sock"; })
+                           .Case<SkToUnixOp>([](auto) { return "skc_to_unix_sock"; })
+                           .Case<SkCgroupIdOp>([](auto) { return "sk_cgroup_id"; })
+                           .Case<SkAncestorCgroupIdOp>([](auto) { return "sk_ancestor_cgroup_id"; })
+                           .Case<SkbSocketClassidOp>([](auto) { return "skb_cgroup_classid"; })
+                           .Default([](Operation *) { return StringRef(); });
+    if (!helper.empty()) {
+      SmallVector<Value> args{remap(op.getOperand(0))};
+      if (auto anc = dyn_cast<SkAncestorCgroupIdOp>(op)) // the kernel argument is an int: sign-extended, as skb.ancestor_cgroup_id.
+        args.push_back(LLVM::SExtOp::create(b_, loc, b_.getI64Type(), remap(anc.getLevel())));
+      FailureOr<Value> r = ctx_.helperCall(b_, loc, helper, args);
+      if (failed(r))
+        return failure();
+      bind(op.getResult(0), *r);
+      return success();
+    }
+  }
   // sk_assign returns raw status; flags combine ABI replace/no_reuseport bits.
   if (auto sa = dyn_cast<SkAssignOp>(op)) {
     int64_t fl = 0;
@@ -3029,6 +3272,17 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     if (failed(r))
       return failure();
     bind(sg.getResult(), *r);
+    return success();
+  }
+  // cgroup_storage.get: get_local_storage(map, 0); the helper never returns
+  // NULL (the UAPI table marks it non-null), so the result is the borrow with
+  // no NULL branch.
+  if (auto cg = dyn_cast<CgroupStorageGetOp>(op)) {
+    Value flags = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(0));
+    FailureOr<Value> r = ctx_.helperCall(b_, loc, "get_local_storage", {remap(cg.getMap()), flags});
+    if (failed(r))
+      return failure();
+    bind(cg.getResult(), *r);
     return success();
   }
   // Per-CPU lookup shares ordinary key rules and zero-extends CPU index.
@@ -3691,6 +3945,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     }
     if (auto kc = dyn_cast<KFieldStrncmpOp>(op)) {
       Value src = fieldAddr(remap(kc.getPtr()), kc.getPtr().getType().getStructName(), kc.getFieldAttr());
+      tagBTFAccess(src.getDefiningOp(), "ebpf.kfield.strncmp");
       FailureOr<Value> s2 = literal(kc.getLiteral());
       if (failed(s2))
         return failure();
@@ -3778,17 +4033,20 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     };
     auto readStr = [&](StringRef field, uint64_t off, uint64_t len) -> LogicalResult {
       auto src = bpfabi::CoreFieldLoadOp::create(b_, loc, ctx_.ptrTy(), ei, sname, b_.getStringAttr(field));
+      tagBTFAccess(src, "ebpf.scx.exit_info");
       Value n = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(len));
       return ctx_.helperCall(b_, loc, "probe_read_kernel_str", {at(off), n, src.getResult()});
     };
     if (failed(readStr("reason", kReasonOff, kReasonLen)) || failed(readStr("msg", kMsgOff, kMsgLen)))
       return failure();
     auto code = bpfabi::CoreFieldLoadOp::create(b_, loc, b_.getI64Type(), ei, sname, b_.getStringAttr("exit_code"));
+    tagBTFAccess(code, "ebpf.scx.exit_info");
     LLVM::StoreOp::create(b_, loc, code.getResult(), at(8), /*align=*/8);
     Value minus1 = LLVM::ConstantOp::create(b_, loc, b_.getI32Type(), b_.getI32IntegerAttr(-1));
     LLVM::StoreOp::create(b_, loc, minus1, at(4), /*align=*/4);
     Value old = LLVM::LoadOp::create(b_, loc, b_.getI32Type(), uei, /*align=*/4, /*isVolatile=*/true);
     auto kind = bpfabi::CoreFieldLoadOp::create(b_, loc, b_.getI32Type(), ei, sname, b_.getStringAttr("kind"));
+    tagBTFAccess(kind, "ebpf.scx.exit_info");
     LLVM::InlineAsmOp::create(b_, loc, TypeRange{b_.getI32Type()}, ValueRange{uei, old, kind.getResult()},
                               "w0 = cmpxchg32_32($1 + 0, w0, w2)", "={r0},r,{r0},{r2},~{memory}",
                               /*has_side_effects=*/true, /*is_align_stack=*/false, LLVM::tailcallkind::TailCallKind::None,
@@ -4426,6 +4684,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     auto base = cast<KPtrType>(ks.getPtr().getType());
     auto src = bpfabi::CoreFieldLoadOp::create(b_, loc, ctx_.ptrTy(), remap(ks.getPtr()), b_.getStringAttr(base.getStructName()),
                                                ks.getFieldAttr());
+    tagBTFAccess(src, "ebpf.kernel.read_str");
     Value at = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(), remap(ks.getReservation()),
                                    ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(t->offsetBytes)});
     Value n = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(t->dims[0].count));
@@ -4451,6 +4710,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     auto rb = cast<KernelReadStrBufOp>(op); // Not prefilled: the helper writes to the NUL, or zeroes all N bytes.
     auto src = bpfabi::CoreFieldLoadOp::create(b_, loc, ctx_.ptrTy(), remap(rb.getPtr()),
                                                b_.getStringAttr(rb.getPtr().getType().getStructName()), rb.getFieldAttr());
+    tagBTFAccess(src, "ebpf.kernel.read_str_buf");
     Value size = LLVM::ConstantOp::create(b_, loc, b_.getI64Type(), b_.getI64IntegerAttr(n));
     FailureOr<Value> v = ctx_.helperCall(b_, loc, "probe_read_kernel_str", {buf, size, src.getResult()});
     if (failed(v))

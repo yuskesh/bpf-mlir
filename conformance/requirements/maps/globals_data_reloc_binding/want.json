@@ -1,0 +1,11 @@
+{
+  "result": "map_mismatch",
+  "problems": [
+    {
+      "map": "uei",
+      "field": "global",
+      "declared": "data record:user_exit_info",
+      "elf": "global uei: the DATASEC offset relocation refers to symbol uea at index 31 (the OBJECT symbol is at index 30); global uei: the DATASEC offset is 0 (raw 0 + .rel.BTF; the ELF symbol is at 1168)"
+    }
+  ]
+}

@@ -175,6 +175,12 @@ struct FibFieldABI {
   int64_t Offset, Elem, Count;
 };
 llvm::ArrayRef<FibFieldABI> fibFields();
+// bpf_sysctl_get_name flags by UAPI name without the BPF_F_SYSCTL_ prefix
+// (base_name). Any other name is nullopt.
+std::optional<int64_t> lookupSysctlFlag(llvm::StringRef name);
+// bpf_load_hdr_opt flags by UAPI name without the BPF_LOAD_HDR_OPT_ prefix
+// (tcp_syn). Any other name is nullopt.
+std::optional<int64_t> lookupLoadHdrOptFlag(llvm::StringRef name);
 // bpf_skb_{get,set}_tunnel_key flags by UAPI name without the BPF_F_
 // prefix (tuninfo_ipv6, tuninfo_flags, zero_csum_tx, dont_fragment, seq_number,
 // no_tunnel_key); "none" is 0. Any other name is nullopt. tuninfo_flags and
@@ -225,6 +231,17 @@ struct SockTupleFieldABI {
   int64_t Offset, Elem, Count;
 };
 llvm::ArrayRef<SockTupleFieldABI> sockTupleFields();
+// The bind helper's address: AF_INET / AF_INET6 ("inet" / "inet6") and the
+// members of struct sockaddr_in / sockaddr_in6 (byte offset and size).
+std::optional<int64_t> lookupAddrFamily(llvm::StringRef name);
+struct SockAddrFieldABI {
+  llvm::StringLiteral Struct, Name;
+  int64_t Offset, Bytes;
+};
+// The member, or nullptr when the table has no such row.
+const SockAddrFieldABI *lookupSockAddrField(llvm::StringRef structName, llvm::StringRef name);
+// The struct size: the end of its last member (the rows cover it exactly).
+std::optional<int64_t> sockAddrSize(llvm::StringRef structName);
 // firstmember rows — struct `from`'s offset-0 member is struct `to` (the
 // verifier's btf_struct_ids_match walks it for a non-strict kfunc argument), so
 // a pointer to `from` may be passed where a pointer to `to` is expected.
@@ -368,6 +385,18 @@ struct CtxAccessABI {
 };
 const CtxAccessABI *lookupCtxAccess(llvm::StringRef progType, llvm::StringRef attachType, llvm::StringRef strct,
                                     llvm::StringRef field, llvm::StringRef mode);
+// Socket-object field reads (ebpf.sk.field) from abi/sockaccess.tsv: the
+// verifier socket kind (sock_common / sock / tcp_sock), the UAPI struct and
+// field, and the declared width in bytes (an array element for arrays).
+// Probed on four kernels (7.3.1, 7.1.8, 6.12.111, 6.6.157; abi/sockaccess.probe/);
+// no requirements row exists for these reads.
+struct SockAccessABI {
+  llvm::StringLiteral kind, strct, field;
+  int64_t bytes;
+};
+const SockAccessABI *lookupSockAccess(llvm::StringRef kind, llvm::StringRef field);
+// All rows of one socket kind, in table order, for diagnostics.
+std::vector<SockAccessABI> sockAccessOf(llvm::StringRef kind);
 // BTF struct attached by the verifier to a context pointer field, from
 // ctxaccess.tsv's btf column (e.g. bpf_nf_ctx.state -> nf_hook_state). Such
 // fields may only be read as !ebpf.kptr<btfStruct>. Missing entries are nullptr.

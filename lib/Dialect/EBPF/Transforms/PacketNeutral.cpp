@@ -69,6 +69,9 @@ constexpr llvm::StringLiteral kSocketUid[] = {"get_socket_uid"};
 constexpr llvm::StringLiteral kSkbCgroupId[] = {"skb_cgroup_id"};
 constexpr llvm::StringLiteral kSkbAncestorCgroupId[] = {"skb_ancestor_cgroup_id"};
 constexpr llvm::StringLiteral kSockOpsCbFlagsSet[] = {"sock_ops_cb_flags_set"};
+constexpr llvm::StringLiteral kStoreHdrOpt[] = {"store_hdr_opt"};
+constexpr llvm::StringLiteral kReserveHdrOpt[] = {"reserve_hdr_opt"};
+constexpr llvm::StringLiteral kLoadHdrOpt[] = {"load_hdr_opt"};
 constexpr llvm::StringLiteral kXdpBuffLen[] = {"xdp_get_buff_len"};
 constexpr llvm::StringLiteral kXdpLoad[] = {"xdp_load_bytes"};
 constexpr llvm::StringLiteral kXdpStore[] = {"xdp_store_bytes"};
@@ -80,10 +83,24 @@ constexpr llvm::StringLiteral kTunnelSet[] = {"skb_set_tunnel_key"};
 // setsockopt / getsockopt read ctx and their own 4-byte slot; not in pktinval.
 constexpr llvm::StringLiteral kSetsockopt[] = {"setsockopt"};
 constexpr llvm::StringLiteral kGetsockopt[] = {"getsockopt"};
+// bind reads ctx and its own sockaddr slot; not in pktinval.
+constexpr llvm::StringLiteral kBind[] = {"bind"};
 // sk_lookup_tcp / _udp read ctx and the tuple; not in pktinval.
 constexpr llvm::StringLiteral kSkLookupTcp[] = {"sk_lookup_tcp"};
 constexpr llvm::StringLiteral kSkLookupUdp[] = {"sk_lookup_udp"};
 constexpr llvm::StringLiteral kSkcLookupTcp[] = {"skc_lookup_tcp"};
+constexpr llvm::StringLiteral kSkFullsock[] = {"sk_fullsock"};
+constexpr llvm::StringLiteral kTcpSock[] = {"tcp_sock"};
+constexpr llvm::StringLiteral kListenerSock[] = {"get_listener_sock"};
+constexpr llvm::StringLiteral kSkcToTcp6[] = {"skc_to_tcp6_sock"};
+constexpr llvm::StringLiteral kSkcToTcp[] = {"skc_to_tcp_sock"};
+constexpr llvm::StringLiteral kSkcToTcpTimewait[] = {"skc_to_tcp_timewait_sock"};
+constexpr llvm::StringLiteral kSkcToTcpRequest[] = {"skc_to_tcp_request_sock"};
+constexpr llvm::StringLiteral kSkcToUdp6[] = {"skc_to_udp6_sock"};
+constexpr llvm::StringLiteral kSkcToUnix[] = {"skc_to_unix_sock"};
+constexpr llvm::StringLiteral kSkCgroupId[] = {"sk_cgroup_id"};
+constexpr llvm::StringLiteral kSkAncestorCgroupId[] = {"sk_ancestor_cgroup_id"};
+constexpr llvm::StringLiteral kSkbCgroupClassid[] = {"skb_cgroup_classid"};
 constexpr llvm::StringLiteral kGetFuncRet[] = {"get_func_ret"}; // fexit — not packet-neutral (default), not pktinval
 constexpr llvm::StringLiteral kFuncIp[] = {"get_func_ip"};
 constexpr llvm::StringLiteral kFuncArg[] = {"get_func_arg"};
@@ -100,6 +117,15 @@ constexpr llvm::StringLiteral kSeg6Adjust[] = {"lwt_seg6_adjust_srh"};
 constexpr llvm::StringLiteral kSeg6Action[] = {"lwt_seg6_action"};
 // effect registration does not make this side-effecting helper crossable.
 constexpr llvm::StringLiteral kSysctlSet[] = {"sysctl_set_new_value"};
+// The sysctl readers write only their own stack buffer; not pktinval.
+constexpr llvm::StringLiteral kSysctlGetName[] = {"sysctl_get_name"};
+constexpr llvm::StringLiteral kSysctlGetCurrent[] = {"sysctl_get_current_value"};
+constexpr llvm::StringLiteral kSysctlGetNew[] = {"sysctl_get_new_value"};
+// strtol / strtoul read a stack buffer and write their own stack slot; not pktinval.
+constexpr llvm::StringLiteral kStrtol[] = {"strtol"};
+constexpr llvm::StringLiteral kStrtoul[] = {"strtoul"};
+// get_local_storage returns the attach-time cgroup storage value; not pktinval.
+constexpr llvm::StringLiteral kGetLocalStorage[] = {"get_local_storage"};
 // sk_reuseport socket-cookie queries do not invalidate pointers. They appear
 // in the effects table but not the neutral whitelist: no window input path
 // requires motion across them, so do not broaden that contract.
@@ -210,6 +236,9 @@ std::optional<llvm::ArrayRef<llvm::StringLiteral>> mlir::ebpf::packetEffectHelpe
       .Case<SkbCgroupIdOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkbCgroupId); })
       .Case<SkbAncestorCgroupIdOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkbAncestorCgroupId); })
       .Case<SockOpsCbFlagsSetOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSockOpsCbFlagsSet); })
+      .Case<SockOpsStoreHdrOptOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kStoreHdrOpt); })
+      .Case<SockOpsReserveHdrOptOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kReserveHdrOpt); })
+      .Case<SockOpsLoadHdrOptOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kLoadHdrOpt); })
       .Case<XdpBuffLenOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kXdpBuffLen); })
       .Case<XdpLoadBytesOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kXdpLoad); })
       .Case<XdpStoreBytesOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kXdpStore); })
@@ -218,9 +247,22 @@ std::optional<llvm::ArrayRef<llvm::StringLiteral>> mlir::ebpf::packetEffectHelpe
       .Case<SkbSetTunnelKeyOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kTunnelSet); })
       .Case<SockOpsSetsockoptOp, SockOpsSetsockoptNameOp, SockAddrSetsockoptOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSetsockopt); })
       .Case<SockOpsGetsockoptOp, SockAddrGetsockoptOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kGetsockopt); })
+      .Case<SockAddrBind4Op, SockAddrBind6Op>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kBind); })
       .Case<SockLookupTcpOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkLookupTcp); })
       .Case<SockLookupUdpOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkLookupUdp); })
       .Case<SockSkcLookupTcpOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkcLookupTcp); })
+      .Case<SkFullsockOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkFullsock); })
+      .Case<SkTcpSockOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kTcpSock); })
+      .Case<SkListenerOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kListenerSock); })
+      .Case<SkToTcp6Op>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkcToTcp6); })
+      .Case<SkToTcpOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkcToTcp); })
+      .Case<SkToTcpTimewaitOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkcToTcpTimewait); })
+      .Case<SkToTcpRequestOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkcToTcpRequest); })
+      .Case<SkToUdp6Op>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkcToUdp6); })
+      .Case<SkToUnixOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkcToUnix); })
+      .Case<SkCgroupIdOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkCgroupId); })
+      .Case<SkAncestorCgroupIdOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkAncestorCgroupId); })
+      .Case<SkbSocketClassidOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSkbCgroupClassid); })
       .Case<CtxFuncRetOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kGetFuncRet); })
       .Case<CtxFuncIpOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kFuncIp); })
       .Case<CtxFuncArgOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kFuncArg); })
@@ -244,6 +286,12 @@ std::optional<llvm::ArrayRef<llvm::StringLiteral>> mlir::ebpf::packetEffectHelpe
           [](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSeg6Action); })
       .Case<SysctlSetNewValueOp>(
           [](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSysctlSet); })
+      .Case<SysctlGetNameOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSysctlGetName); })
+      .Case<SysctlGetCurrentValueOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSysctlGetCurrent); })
+      .Case<SysctlGetNewValueOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSysctlGetNew); })
+      .Case<StrBufStrtolOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kStrtol); })
+      .Case<CgroupStorageGetOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kGetLocalStorage); })
+      .Case<StrBufStrtoulOp>([](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kStrtoul); })
       .Case<SkReuseportCookieOp>(
           [](auto) { return llvm::ArrayRef<llvm::StringLiteral>(kSockCookie); })
       .Case<MsgApplyBytesOp>(

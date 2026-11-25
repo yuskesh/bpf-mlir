@@ -1,4 +1,4 @@
 {
   "result": "error",
-  "error": "map \"counts\": map kind \"percpu_cgroup_storage_deprecated\" (BPF_MAP_TYPE_PERCPU_CGROUP_STORAGE_DEPRECATED) is deprecated by the kernel and not supported — use \"cgrp_storage\" (BPF_MAP_TYPE_CGRP_STORAGE — cgroup local storage; the kernel's replacement is cgrp_storage plus a local percpu kptr, and this compiler has no percpu kptr, so \"cgrp_storage\" gives one value per cgroup, not per CPU) (kernel-source audit)"
+  "error": "map \"counts\": map kind \"percpu_cgroup_storage_deprecated\" (BPF_MAP_TYPE_PERCPU_CGROUP_STORAGE_DEPRECATED) is a UAPI alias name and not accepted as a spelling — use \"percpu_cgroup_storage\" (the same map type 21 under its UAPI alias name; the schema spells it \"percpu_cgroup_storage\") (kernel-source audit)"
 }
