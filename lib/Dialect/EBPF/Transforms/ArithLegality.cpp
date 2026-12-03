@@ -27,6 +27,9 @@ struct Checker {
   bool bad = false;
 
   // Exact constants, otherwise IntegerRangeAnalysis or the full domain when absent.
+  // Branch conditions do not narrow these ranges: a division after `if d != 0`
+  // is still rejected (docs/arith_contract.md), so a frontend proves the
+  // divisor non-zero in the value itself (a constant, arith.ori %d, 1, ...).
   ConstantIntRanges rangeOf(Value v) {
     unsigned w = cast<IntegerType>(v.getType()).getWidth();
     APInt c;
@@ -88,6 +91,11 @@ struct Checker {
       // constant divisors for i8..i32 through magic multiplication, but only
       // signed powers of two for i64 through shifts. Reject other cases here
       // explicitly rather than reaching the backend unsupported-division error.
+      // Keep the restriction to width 64: an earlier check imposed +-2^k on
+      // every width and rejected i32 constants such as -3 that v0.7.0
+      // accepted. The accepted set over 4 widths, 12 divisors and 4 operations
+      // matches the v0.7.0 build, and accepted combinations give
+      // byte-identical ELF (docs/arith_contract.md).
       {
         unsigned dw = d.smin().getBitWidth();
         bool isConst = d.smin() == d.smax();
@@ -109,7 +117,9 @@ struct Checker {
                        ", divisor range " + rangeText(d) + ")");
       return;
     }
-    // Shift counts.
+    // Shift counts. LLVM makes a shift by >= the bit width poison, while the
+    // BPF instruction masks the count; an explicit arith.andi gives LLVM the
+    // masked count, so it cannot fold the shift away on that assumption.
     if (isa<arith::ShLIOp, arith::ShRUIOp, arith::ShRSIOp>(op)) {
       ConstantIntRanges c = rangeOf(op->getOperand(1));
       unsigned w = cast<IntegerType>(op->getResult(0).getType()).getWidth();

@@ -13,7 +13,12 @@
 // ebpf.ringbuf.if_reserved, ebpf.packet.check, ...), scf.if around an iterator
 // or RCU section, and the loop body's allowlist (no ebpf.rcu.region). The
 // schema-level rules (sched_ext_ops member, the schema's
-// sleepable flag) are in ebpf-verify-schema with the same contexts.
+// sleepable flag) are in ebpf-verify-schema with the same contexts. Checking
+// per owner context follows the kernel: in the 7.3.1 and 7.1.8 sources the
+// sched_ext kfunc filter uses the calling program's struct_ops member also for
+// a call in a global function (6.12.111 has no verifier member filter, only the
+// run-time check), and accepting an op only when every reaching context allows
+// it stays on the safe side of each version.
 //
 // a timer callback entry (sched_ext_ops owners) follows the
 // same rules plus its own context — not sleepable, no RCU unless an

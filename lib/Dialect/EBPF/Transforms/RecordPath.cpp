@@ -22,7 +22,7 @@ btf::MemberAttr findMember(btf::StructOp st, StringRef name) {
   return {};
 }
 
-// Byte size: declared record size or array count times element size.
+// Byte size: declared record size or array count times element size. Sizes come from @records: the schema owns the layout.
 std::optional<int64_t> sizeBytes(btf::ScopeOp records, Attribute t) {
   if (auto it = dyn_cast<btf::IntAttr>(t))
     return static_cast<int64_t>(it.getBits() / 8);
@@ -41,7 +41,7 @@ std::optional<int64_t> sizeBytes(btf::ScopeOp records, Attribute t) {
   return std::nullopt;
 }
 
-// Recursive shape validation. depth starts at one; via names the path to st.
+// Recursive shape validation. depth starts at one; via names the path to st. Limits are this compiler's, not the schema's.
 LogicalResult checkShape(btf::ScopeOp records, btf::StructOp st, unsigned depth, StringRef via, std::string &err) {
   auto name = [&](StringRef m) { return via.empty() ? m.str() : (via + "." + m).str(); };
   for (Attribute a : st.getMembers()) {
@@ -322,6 +322,9 @@ FailureOr<RecordTemplate> mlir::ebpf::resolveRecordTemplate(btf::ScopeOp records
   llvm_unreachable("the loop returns at the last component");
 }
 
+// A constant index is range-checked here at compile time. A variable index
+// needs ebpf.ref.index, whose in_range / out_of_range regions make the run-time
+// range check of each dimension explicit.
 FailureOr<RecordLeaf> mlir::ebpf::resolveRecordPath(btf::ScopeOp records, btf::StructOp st, StringRef path,
                                                     std::string &err) {
   if (path.contains("[]")) {
@@ -355,6 +358,10 @@ void leafPaths(btf::ScopeOp records, Attribute t, const std::string &prefix, Sma
 }
 } // namespace
 
+// record.make names every leaf of this list and the lowering zeroes the padding:
+// with a CAP_PERFMON (root) loader the 7.1.8, 6.12.111 and 6.6.157 verifiers
+// allow reads of uninitialized stack, so a record passed to a map helper would
+// carry stale stack bytes without error. Every byte is the compiler's to set.
 LogicalResult mlir::ebpf::recordLeaves(btf::ScopeOp records, btf::StructOp st,
                                        SmallVectorImpl<RecordLeaf> &out, std::string &err) {
   if (failed(checkRecordShape(records, st, err)))

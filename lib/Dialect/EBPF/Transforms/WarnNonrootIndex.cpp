@@ -3,6 +3,11 @@
 // Without CAP_PERFMON, 6.12/6.6 reject mixed constant/unknown paths to pointer
 // addition with REASON_PATHS, including bounded-loop IVs with varying constants.
 // Root and simple 7.1.8 cases can succeed, so this is a warning, not rejection.
+// On 7.1.8 an unprivileged load of the simple shape passed: its verifier has
+// can_elide_value_nullness (a constant-key, in-range array lookup is not NULL),
+// and its log shows the absent-side constant only on a speculative path. A shape
+// with several such lookups was still rejected on 7.1.8 (cause not identified).
+// The warning can be excessive on 7.1.8.
 //
 // Trace source-IR origins: constants retain values through integer casts;
 // select unions its arms. Region results collect yield origins tagged by
@@ -157,6 +162,10 @@ std::optional<bool> evalCond(Value cond, std::pair<Operation *, unsigned> arm) {
 }
 
 // Does any arm in o contradict the enclosing if condition on the ref.index side?
+// Without this pruning, a constant index from an absent arm would warn even
+// when that arm's own values make the enclosing `ebpf.if` false (the ref.index
+// never runs on that arm), although 6.12.111 and 6.6.157 accepted that shape
+// without CAP_PERFMON.
 bool unreachable(const Origin &o, Operation *use) {
   for (auto arm : o.arms)
     for (Operation *p = use->getParentOp(); p; p = p->getParentOp()) {
@@ -189,11 +198,23 @@ struct EBPFWarnNonrootIndexPass : public mlir::ebpf::impl::EBPFWarnNonrootIndexB
           else if (!unreachable(o, ri))
             konst = konst ? konst : &o;
         }
+        // mlir::emitWarning(loc), not op->emitWarning: the op form appends a
+        // "see current operation" note with the op dump, noise for the
+        // downstream readers of stderr (docs/diagnostics.md). A downstream
+        // frontend tells warning kinds apart by the message prefix, so keep
+        // "the index of ebpf.ref.index" stable. The texts state only that such
+        // loaders rejected the shape, not why: on 6.12.111 / 6.6.157 a
+        // two-dimensional index failed a different check (pointer math with an
+        // unbounded min value), not the mixed-paths one.
         if (carried) {
           mlir::emitWarning(ri.getLoc()) << "the index of ebpf.ref.index is a value carried by an ebpf.loop without unroll (a different constant on "
                               "each iteration reaches the same pointer arithmetic) — loaders without CAP_PERFMON were observed to reject "
                               "this pointer arithmetic on some kernels; use unroll or callback";
         } else if (konst && unk) {
+          // The suggested fix is measured: with the ref.index inside the
+          // lookup's present region (no default on the index), 7.1.8, 6.12.111
+          // and 6.6.157 accepted it without CAP_PERFMON. Two different
+          // constants from two paths are not warned (not measured).
           auto d = mlir::emitWarning(ri.getLoc()) << "the index of ebpf.ref.index can be a constant on one path and a non-constant value on another — "
                                        "loaders without CAP_PERFMON were observed to reject this pointer arithmetic on some kernels; "
                                        "keep the default out of the index (put the ref.index inside the present region) or make the default "

@@ -138,6 +138,7 @@ message(STATUS "lit:              ${LLVM_EXTERNAL_LIT}")
 endif()
 
 # Generate ODS before libraries that depend on its targets.
+add_subdirectory(include/bpf-mlir/Dialect/Policy)
 add_subdirectory(include/bpf-mlir/Dialect/EBPF/IR)
 add_subdirectory(include/bpf-mlir/Dialect/EBPF/Transforms)
 add_subdirectory(include/bpf-mlir/Dialect/BPFABI/IR)

@@ -12,6 +12,7 @@
 #include "ArenaPageLowering.h"
 #include "ScalarHelperLowering.h"
 #include "mlir/Interfaces/DataLayoutInterfaces.h"
+#include "bpf-mlir/Support/ConnectRule.h"
 #include "bpf-mlir/Support/DPathTargets.h"
 #include "bpf-mlir/Support/LoweringOnlyKfuncs.h"
 #include "bpf-mlir/Support/ProgramKinds.h"
@@ -44,6 +45,8 @@ namespace ebpf {
 #include "bpf-mlir/Dialect/EBPF/Transforms/Passes.h.inc"
 } // namespace ebpf
 } // namespace mlir
+
+#include "bpf-mlir/Support/DecisionFacts.h"
 
 using namespace mlir;
 using namespace mlir::ebpf;
@@ -84,6 +87,9 @@ StringRef progTypeFor(StringRef kind) { return programTypeOf(kind); } // Share d
 // and accept a W-byte packet read at constant offset off only if
 // (2 + off) mod W = 0; width 1 is never checked. The rule is the same on every
 // kernel the compiler targets, so it does not consult the kernel version.
+// A wide read at an offset this rule refuses is rejected by a strict-alignment
+// verifier with "misaligned packet access" (seen on 7.1.8, 6.12 and 6.6), so
+// such reads stay byte by byte; the wide form only applies where it is provable.
 bool strictAlignedPacketRead(uint64_t off, unsigned width) { return width > 1 && (2 + off) % width == 0; }
 
 // Stage 2 widens a packet.check's offset with arith.extui; look through it.
@@ -451,6 +457,10 @@ struct Lowering {
     auto call = bpfabi::HelperCallOp::create(
         b, loc, resTys, b.getStringAttr(h->name), b.getI64IntegerAttr(h->id),
         nullable ? b.getUnitAttr() : UnitAttr(), args);
+    if (currentOp) {
+      bpfmlir::decisions::copyFragment(currentOp, call);
+      bpfmlir::decisions::copyIdentity(currentOp, call, bpfmlir::decisions::kCall);
+    }
     return resTys.empty() ? Value() : call.getResult(0);
   }
 };
@@ -670,6 +680,11 @@ Value ProgramLowering::spillKey(Value v, Location loc) {
 // Lifetime markers bound spill slots from store to helper return. Since
 // helpers retain no key/value pointers, LLVM StackColoring can overlap slots
 // instead of accumulating stack usage per operation.
+// Without the markers each scalar map op keeps its own slot for the whole
+// function, so 33 try_update ops with a u32 key and an i64 value exceed the
+// 512-byte BPF stack and emission fails; clang fails the same way unless each call sits in its
+// own block. The cost is that the verifier processes more instructions for
+// some programs; spill-lifetime=false restores the unmarked output.
 Value ProgramLowering::spillInt(Value v, Location loc) {
   Value slot = allocaFor(v.getType(), loc);
   if (ctx_.spillLifetime) {
@@ -680,6 +695,9 @@ Value ProgramLowering::spillInt(Value v, Location loc) {
   return slot;
 }
 
+// Called right after the helper that reads the slots. An op that reads a
+// slot back after the call (pop / peek, the probe-read scratch slots) must
+// call it only after that load: the slot must still be live for its load.
 void ProgramLowering::endSpills(Location loc) {
   for (Value slot : liveSpills_)
     LLVM::LifetimeEndOp::create(b_, loc, slot);
@@ -731,6 +749,7 @@ LogicalResult ProgramLowering::run() {
     OpBuilder::InsertionGuard g(b_);
     b_.setInsertionPoint(prog_);
     func_ = LLVM::LLVMFuncOp::create(b_, loc, prog_.getSymName(), fnTy);
+    bpfmlir::decisions::copyIdentity(prog_, func_, bpfmlir::decisions::kCallable);
     func_.setSection(sectionFor(prog_));
     // Program type comes from the compiler's kind table and feeds requirements.
     func_->setAttr("bpfabi.prog_type",
@@ -786,6 +805,7 @@ LogicalResult ProgramLowering::runSubprogram() {
                                       : LLVM::Linkage::External);
     func_.setNoInline(true);
     func_->setAttr("bpfabi.subprogram", b_.getStringAttr(sub_.getLinkage()));
+    bpfmlir::decisions::copyIdentity(sub_, func_, bpfmlir::decisions::kCallable);
     func_->setAttr("bpfabi.arg_types", b_.getTypeArrayAttr(ft.getInputs()));
     // ABI verification may accept null only for maybe_ref arguments checked by callees.
     SmallVector<bool> nullable;
@@ -795,6 +815,9 @@ LogicalResult ProgramLowering::runSubprogram() {
     // Global borrowed args receive arg:nonnull. BTF DECL_TAG and semantic
     // argtag requirements share this decision. Static tags are omitted because
     // kernel ignores them.
+    // The tag is load-bearing for global args: 6.12.111 and 7.1.8 read it, while
+    // 6.6.157 accepts the DECL_TAG but does not read it and then rejects the
+    // callee's access as mem_or_null; the argtag row lets the loader stop first.
     SmallVector<bool> nonnull;
     for (Type t : ft.getInputs())
       nonnull.push_back(isa<BorrowedType>(t) && sub_.getLinkage() == "global");
@@ -827,6 +850,7 @@ LogicalResult ProgramLowering::runCallback() {
     OpBuilder::InsertionGuard g(b_);
     b_.setInsertionPoint(cb_);
     func_ = LLVM::LLVMFuncOp::create(b_, loc, cb_.getSymName(), fnTy, LLVM::Linkage::Internal);
+    bpfmlir::decisions::copyIdentity(cb_, func_, bpfmlir::decisions::kCallable);
     func_.setNoInline(true);
     func_->setAttr("bpfabi.subprogram", b_.getStringAttr("static"));
     func_->setAttr(findVma ? "bpfabi.find_vma_callback" : forEach ? "bpfabi.foreach_callback" : "bpfabi.callback", b_.getUnitAttr());
@@ -967,9 +991,10 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     if (!v)
       return verdict.emitOpError() << "verdict \"" << verdict.getAction()
                                    << "\" is not in the UAPI table";
-    bpfabi::ReturnOp::create(b_, loc, b_.getStringAttr(prog_.getKind()),
+    auto raw = bpfabi::ReturnOp::create(b_, loc, b_.getStringAttr(prog_.getKind()),
                              verdict.getActionAttr(),
                              b_.getI32IntegerAttr(*v));
+    bpfmlir::decisions::copyFragment(&op, raw);
     return success();
   }
 
@@ -977,6 +1002,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   if (auto call = dyn_cast<CallOp>(op)) {
     auto c = LLVM::CallOp::create(b_, loc, call.getResultTypes(),
                                   call.getCalleeAttr(), remapAll(call.getArgs()));
+    bpfmlir::decisions::copyIdentity(&op, c, bpfmlir::decisions::kCall);
     for (auto [r, n] : llvm::zip(call.getResults(), c.getResults()))
       bind(r, n);
     return success();
@@ -1092,7 +1118,8 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
 
   // Return verified func or attachment-enabled program integers unchanged.
   if (auto ret = dyn_cast<ReturnOp>(op)) {
-    LLVM::ReturnOp::create(b_, loc, remap(ret.getValue()));
+    auto raw = LLVM::ReturnOp::create(b_, loc, remap(ret.getValue()));
+    bpfmlir::decisions::copyFragment(&op, raw);
     return success();
   }
 
@@ -1104,6 +1131,8 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
 
   // Return raw adjust_head status. Later checks/loads reload data/data_end
   // from ctx rather than reuse invalidated packet pointers.
+  // The pointers are invalid after the call whether it succeeded or failed;
+  // the stage-2 exit check rejects any window use on a path through it.
   if (auto ah = dyn_cast<XdpAdjustHeadOp>(op)) {
     Value delta = LLVM::SExtOp::create(b_, loc, b_.getI64Type(), remap(ah.getDelta()));
     FailureOr<Value> r = ctx_.helperCall(b_, loc, "xdp_adjust_head", {remap(ah.getCtx()), delta});
@@ -1623,6 +1652,10 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   }
 
   // Return the requested action, not delivery success.
+  // bpf_redirect only records ifindex and flags and returns TC_ACT_REDIRECT;
+  // the device is looked up after the program, so a nonexistent ifindex still
+  // returns REDIRECT and the packet is dropped (seen on 7.1.8, 6.12, 6.6).
+  // The ifindex is resolved in the netns the tc program runs in.
   if (auto rd = dyn_cast<RedirectOp>(op)) {
     if (rd.getCond() || !rd.getFallback().empty())
       return rd.emitOpError() << "the `when` form is a stage ① op; run ebpf-expand-regions first";
@@ -1653,6 +1686,10 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   // Timer helper arg1 is value+@records timer offset. init receives map and
   // ABI monotonic clock; set_callback uses a relocation; start flags are zero.
   // Return raw status.
+  // The status is not hidden on purpose: a second init of a live timer returns
+  // -EBUSY, and a program that then still calls set_callback / start re-arms
+  // it and it fires again (seen on 7.1.8, 6.12, 6.6); only the program can
+  // choose to set / start when init returned 0.
   if (isa<TimerInitOp, TimerSetCallbackOp, TimerStartOp, TimerCancelOp>(op)) {
     Value ref = op.getOperand(0);
     StringRef field = op.getAttrOfType<StringAttr>("field").getValue();
@@ -1710,6 +1747,9 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
 
   // perf_event_output uses current_cpu ABI flags, full stack-record bytes
   // and declared size; return raw status.
+  // The raw status keeps the two failures apart: -ENOENT when the current
+  // CPU's slot has no reader registered, -ENOSPC when its ring is full (seen
+  // on 7.1.8, 6.12, 6.6).
   if (auto po = dyn_cast<PerfOutputOp>(op)) {
     auto cur = bpfabi::lookupPerfFlag("current_cpu");
     if (!cur)
@@ -2019,6 +2059,8 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   }
 
   // get_stackid returns raw status; skip bounds and reuse flags come from ABI stackflag.
+  // A skip that fits the field but reaches the stack depth is left to the
+  // kernel: the helper returns -EFAULT (skip 255, seen on 7.1.8, 6.12, 6.6).
   if (auto sk = dyn_cast<StackKernelIdOp>(op)) {
     auto mask = bpfabi::lookupStackFlag("skip_field_mask");
     auto reuse = bpfabi::lookupStackFlag("reuse_stackid");
@@ -2055,6 +2097,10 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
 
   // tail_call(ctx,map,zext(index)) has no readable result. Success never
   // returns, so subsequent fallback executes only after failure.
+  // The helper returns void, so the fallback cannot tell an out-of-range index,
+  // the chain limit and an empty slot apart. The limit is counted differently
+  // by kernel: the 6.6.157 x86 JIT also counts attempts on an empty slot,
+  // 7.1.8 and 6.12.111 count only calls into a filled slot.
   if (isa<TailCallOp>(op))
     return op.emitOpError() << "is a stage ① op; run ebpf-expand-regions first";
   if (auto tc = dyn_cast<TailCallTryOp>(op)) {
@@ -2065,6 +2111,10 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   }
 
   // Return redirect_map's action directly, using ABI XDP verdict as fallback flags.
+  // A missing entry returns the fallback verdict; a nonexistent ifindex never
+  // reaches the program (userspace's devmap update is refused). REDIRECT is not
+  // delivery: into a veth whose peer has neither XDP nor GRO the packet is
+  // dropped with REDIRECT returned (seen on 7.1.8, 6.12, 6.6).
   if (auto rm = dyn_cast<RedirectMapOp>(op)) {
     if (rm.getCond())
       return rm.emitOpError() << "the `when` form is a stage ① op; run ebpf-expand-regions first";
@@ -2185,6 +2235,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
       b_.setInsertionPointToEnd(next);
     } else if (constOff.getActiveBits() > 64 ||
                constOff.getZExtValue() > static_cast<uint64_t>(bpfabi::kMaxPacketOffset - len)) { // Subtraction avoids overflow.
+      // off + len would wrap for an offset of -1 as i64 and accept the window.
       return pk.emitOpError() << "the window exceeds MAX_PACKET_OFF (" << bpfabi::kMaxPacketOffset << ")";
     }
     Value at = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(), range.getData(), ArrayRef<LLVM::GEPArg>{off64});
@@ -2390,11 +2441,13 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   }
 
   if (auto br = dyn_cast<cf::CondBranchOp>(op)) {
-    LLVM::CondBrOp::create(b_, loc, remap(br.getCondition()),
+    auto raw = LLVM::CondBrOp::create(b_, loc, remap(br.getCondition()),
                            blocks_[br.getTrueDest()],
                            remapAll(br.getTrueDestOperands()),
                            blocks_[br.getFalseDest()],
                            remapAll(br.getFalseDestOperands()));
+    if (auto marker = op.getAttr(bpfmlir::decisions::kBranch))
+      raw->setAttr(bpfmlir::decisions::kBranch, marker);
     return success();
   }
 
@@ -2595,6 +2648,69 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     bind(ea.getResult(), v);
     return success();
   }
+  if (auto guard = dyn_cast<PreservePriorOp>(op)) {
+    auto entry = guard->getParentOfType<ProgramOp>();
+    auto index = entry ? bpfmlir::decisions::priorVerdictSlot(
+                             entry.getKind(), entry.getAttach().value_or(""))
+                       : std::nullopt;
+    if (!index)
+      return guard.emitOpError("has no prior verdict slot on this hook");
+    auto slot = bpfabi::CtxArgOp::create(
+        b_, loc, b_.getI64Type(), remap(guard.getCtx()), b_.getI64IntegerAttr(*index),
+        b_.getI64IntegerAttr(*index * bpfabi::kTracingArgBytes),
+        b_.getI64IntegerAttr(bpfabi::kTracingArgBytes));
+    Value prior = LLVM::TruncOp::create(b_, loc, b_.getI32Type(), slot.getResult());
+    Value zero = LLVM::ConstantOp::create(b_, loc, b_.getI32Type(), b_.getI32IntegerAttr(0));
+    Value nonzero = LLVM::ICmpOp::create(b_, loc, LLVM::ICmpPredicate::ne, prior, zero);
+    auto *forward = new Block();
+    auto *proceed = new Block();
+    func_.getBody().push_back(forward);
+    func_.getBody().push_back(proceed);
+    LLVM::CondBrOp::create(b_, loc, nonzero, forward, ValueRange{}, proceed, ValueRange{});
+    b_.setInsertionPointToStart(forward);
+    if (auto ring = guard.getDiagnosticRing()) {
+      LLVM::GlobalOp global = ctx_.mapGlobal(*ring, loc);
+      if (!global)
+        return failure();
+      auto diagnosticCall = [&](StringRef name, ValueRange args) {
+        auto result = ctx_.helperCall(b_, loc, name, args);
+        if (succeeded(result))
+          result->getDefiningOp()->removeAttr(bpfmlir::decisions::kFragment);
+        return result;
+      };
+      auto pid = diagnosticCall("get_current_pid_tgid", {});
+      auto stamp = diagnosticCall("ktime_get_ns", {});
+      if (failed(pid) || failed(stamp))
+        return failure();
+      Type i64 = b_.getI64Type(), i32 = b_.getI32Type();
+      Value record = allocaFor(LLVM::LLVMArrayType::get(i64, 4), loc);
+      cast<LLVM::AllocaOp>(record.getDefiningOp()).setAlignment(8);
+      b_.setInsertionPointToEnd(forward);
+      auto store = [&](int32_t offset, Value value, unsigned alignment) {
+        Value addr = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), b_.getI8Type(),
+                                        record, ArrayRef<LLVM::GEPArg>{offset});
+        LLVM::StoreOp::create(b_, loc, value, addr, alignment);
+      };
+      auto constant = [&](Type type, int64_t value) -> Value {
+        return LLVM::ConstantOp::create(b_, loc, type, b_.getIntegerAttr(type, value));
+      };
+      store(0, *pid, 8);
+      store(8, *stamp, 8);
+      store(16, prior, 4);
+      Value zero = constant(i32, 0);
+      store(20, zero, 4);
+      store(24, constant(i32, 1), 4);
+      store(28, zero, 4);
+      Value map = LLVM::AddressOfOp::create(b_, loc, global);
+      if (failed(diagnosticCall("ringbuf_output",
+                                {map, record, constant(i64, 32), constant(i64, 0)})))
+        return failure();
+    }
+    auto ret = LLVM::ReturnOp::create(b_, loc, prior);
+    bpfmlir::decisions::copyFragment(&op, ret);
+    b_.setInsertionPointToStart(proceed);
+    return success();
+  }
   // Tracing arguments and CO-RE field reads.
   if (auto arg = dyn_cast<CtxArgOp>(op)) {
     int64_t idx = arg.getIndex();
@@ -2659,8 +2775,9 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
       return success();
     }
     auto st = cast<CtxFieldStoreOp>(op);
-    bpfabi::CtxFieldStoreOp::create(b_, loc, remap(st.getCtx()), info->progType, atype, info->ctxStruct, field, f->offset,
+    auto raw = bpfabi::CtxFieldStoreOp::create(b_, loc, remap(st.getCtx()), info->progType, atype, info->ctxStruct, field, f->offset,
                                     st.getValue().getType().getIntOrFloatBitWidth() / 8, remap(st.getValue()));
+    bpfmlir::decisions::copyFragment(&op, raw);
     return success();
   }
   // Return probes read eight bytes at architecture kproberet offset using
@@ -2734,6 +2851,11 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     bind(tf.getResult(), v);
     return success();
   }
+  // fexit's return value is the slot after the last argument, so a wrong
+  // argument count reads another slot. Too many arguments is rejected by the
+  // verifier ("doesn't have N-th argument"); too few, a wrong return width or
+  // a wrong sign is accepted and silently gives a wrong value (seen on 7.1.8,
+  // 6.12, 6.6). Only the load-time retsig check guards that direction.
   if (auto rv = dyn_cast<CtxRetvalOp>(op)) {
     int64_t idx = rv.getNargs();
     auto a = bpfabi::CtxArgOp::create(b_, loc, b_.getI64Type(), remap(rv.getCtx()), b_.getI64IntegerAttr(idx),
@@ -2785,6 +2907,15 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   }
   // kprobe/uprobe arguments read raw eight-byte ABI registers and truncate.
   // Uprobe type correctness is separately matched against binary DWARF.
+  // That match only holds for C / C++ compile units: a Go function (ABIInternal)
+  // passes arguments in other registers, and before the language check a
+  // type-matching Go function silently read a different value; the load is
+  // now stopped for Go and for an unknown language.
+  // The pt_regs offsets are fixed, not CO-RE: cilium/ebpf CO-RE turns a missing
+  // field into a poisoned instruction without an error. The requirements
+  // ctxfield row checks them against the target BTF at load, and a wrong
+  // kprobe signature passes load and attach and reads a wrong value, so the
+  // kprobearg row blocks the load on a mismatch and when it cannot be read.
   if (auto ua = dyn_cast<UprobeArgOp>(op)) {
     auto prog = ua->getParentOfType<ProgramOp>();
     if (!prog || !prog.getArch())
@@ -2823,6 +2954,11 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   // Each bounded loop has a dedicated unread i64 stack slot. Store the
   // zero-extended IV there volatile at each iteration. On 7.1.8 without
   // CAP_PERFMON, nospec_result ends the speculative path at this store.
+  // That ends the chains that made such a loader reject bounded back-edge
+  // loops ("8193 jumps", "infinite loop detected"). 6.12 and 6.6 only insert a
+  // nospec instruction after the store and keep walking the speculative path,
+  // so it does not help there. The store is volatile so LLVM keeps it although
+  // the slot is never read.
   if (auto sp = dyn_cast<LoopSpillOp>(op)) {
     Type i64 = b_.getI64Type();
     Value slot = allocaFor(i64, loc);
@@ -3001,6 +3137,7 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     bool nullable = StringRef(k->ret).starts_with("*") && k->hasFlag("ret_null");
     auto call = bpfabi::KfuncCallOp::create(b_, loc, resTys, kc.getCalleeAttr(), nullable ? b_.getUnitAttr() : UnitAttr(),
                                             remapAll(kc.getArgs()));
+    bpfmlir::decisions::copyFragment(&op, call);
     for (auto [from, to] : llvm::zip(kc.getResults(), call.getResults())) {
       if (boolRet) {
         Value zero = LLVM::ConstantOp::create(b_, loc, b_.getI8Type(), b_.getI8IntegerAttr(0));
@@ -3061,6 +3198,13 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     bind(lr.getPtr(), LLVM::LoadOp::create(b_, loc, ctx_.ptrTy(), at, /*alignment=*/8, /*isVolatile=*/true));
     return success();
   }
+  // A kfield read is always once: ObjectEmitter makes the load it expands from
+  // the CO-RE marker volatile, because codegen otherwise merged two reads of
+  // the same kernel field into one. The width and sign are guarded only by the
+  // requirements kfield row: cilium/ebpf v0.22 CO-RE does not compare integer
+  // width or sign (and turns a missing field into a poisoned instruction with
+  // no error), so a narrow declaration passes the verifier and cilium and
+  // silently reads the low bits.
   if (auto ld = dyn_cast<KFieldLoadOp>(op)) {
     Type pt = ld.getPtr().getType(); // Acquired kref reads share the same lowering.
     StringRef sname = isa<KRefType>(pt) ? cast<KRefType>(pt).getStructName() : isa<RcuPtrType>(pt) ? cast<RcuPtrType>(pt).getStructName() : cast<KPtrType>(pt).getStructName(); // rcu_ptr reads too.
@@ -3355,6 +3499,10 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
 
   // Allocate declared record size, zero every byte, then store fields at
   // declared offsets. The record value is its storage pointer.
+  // Zeroing the padding is the compiler's job: a root (CAP_PERFMON) loader lets
+  // the verifier read uninitialized stack, so unzeroed padding passes silently
+  // as indeterminate value bytes and as hash keys that do not match; a loader
+  // without CAP_PERFMON rejects the read ("invalid read from stack", 7.1.8).
   if (auto mk = dyn_cast<RecordMakeOp>(op)) {
     auto rt = cast<RecordType>(mk.getResult().getType());
     Value base = allocaFor(LLVM::LLVMArrayType::get(b_.getI8Type(), rt.getSize()), loc);
@@ -3432,6 +3580,9 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
   }
 
   // Result-bearing delete/update return helper i64 status; update flags come from ABI.
+  // The status means different things per kind and flags: an array NOEXIST
+  // update returns -EEXIST in range and -E2BIG out of range, while a hash
+  // NOEXIST on a present key returns -EEXIST. A failed op leaves the map as it was.
   if (auto del = dyn_cast<MapTryDeleteOp>(op)) {
     Value m = remap(del.getMap());
     Value keyPtr = isa<RecordType>(del.getKey().getType()) ? remap(del.getKey())
@@ -3510,6 +3661,12 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     // elem.mask uses instruction-free inline-asm barrier '=r,0' followed by
     // and with the smallest 2^k-1 covering count. Prevent LLVM known-bits
     // elimination without changing checked-edge values; expansion rechecks it.
+    // The mask exists for loaders without CAP_PERFMON, whose speculative-path
+    // checks on 6.12 and 6.6 otherwise reject the indexed add. A select-based
+    // clamp is not used: after a spill it sends a constant and an unknown
+    // value down two paths into the same pointer add, which 6.6 rejects for a
+    // CAP_BPF + CAP_NET_ADMIN loader with "tried to add from different maps,
+    // paths or scalars".
     if (auto mk = dyn_cast<ElemMaskOp>(op)) {
       uint64_t c = t->dims[mk.getDim().value_or(0)].count, p = 1;
       while (p < c)
@@ -3568,6 +3725,10 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     // Constant offset proves alignment up to width. Index offsets preserve it
     // only when each stride is a multiple of that alignment.
     unsigned align = provableAlignment(baseAlign, t->offsetBytes, et);
+    // The compared index value is also the address index here, but when it is
+    // a loop induction variable LLVM strength reduction may build the address
+    // from a separate induction variable; the verifier then accepts only by
+    // tracking each iteration with constants (seen on 7.1.8). Check the ELF.
     for (auto [k, izv] : llvm::enumerate(atOp.getIndices())) {
       int64_t stride = t->dims[k].strideBytes;
       Value iz = remap(izv);
@@ -3604,6 +3765,11 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     return success();
   }
 
+  // A normal (not once) access is a plain LLVM load / store on purpose: codegen
+  // may merge two reads of the same field into one load and drop a store that
+  // is overwritten next (seen in the ELF), which the normal contract of
+  // docs/memory_semantics.md allows.
+  // Code that needs every access to happen writes once (a volatile access).
   if (isa<RefFieldLoadOp, RefFieldStoreOp>(op)) {
     bool isLoad = isa<RefFieldLoadOp>(op);
     Value ref = isLoad ? cast<RefFieldLoadOp>(op).getRef() : cast<RefFieldStoreOp>(op).getRef();
@@ -3769,6 +3935,10 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
       // Merge adjacent constant fields into little-endian bytes, then emit the
       // widest proven-aligned 8/4/2/1-byte stores. Keep nonconstant field order/
       // widths. Place merged stores at the first field of each constant run.
+      // The backend does not merge them itself: an i8 store into the reservation
+      // has alignment 1, so direct stores alone turned a zeroed 16-byte comm
+      // field into 16 byte stores and the verifier processed more instructions
+      // than the memcpy form. Direct stores are on by default only with merging.
       size_t i = 0;
       while (i < fs.size()) {
         if (!cs[i]) {
@@ -4466,6 +4636,440 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     return success();
   }
 
+  if (auto match = dyn_cast<TaskCommMatchOp>(op)) {
+    Type i8 = b_.getI8Type(), i64 = b_.getI64Type();
+    auto integer = [&](Type type, int64_t value) -> Value {
+      return LLVM::ConstantOp::create(b_, loc, type, b_.getIntegerAttr(type, value));
+    };
+    auto at = [&](Value base, Type type, int32_t index) -> Value {
+      return LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), type, base,
+                                 ArrayRef<LLVM::GEPArg>{index});
+    };
+    Value buffer = allocaFor(LLVM::LLVMArrayType::get(i64, 2), loc);
+    cast<LLVM::AllocaOp>(buffer.getDefiningOp()).setAlignment(8);
+    Value zero = integer(i64, 0);
+    for (int32_t i : {0, 1})
+      LLVM::StoreOp::create(b_, loc, zero, at(buffer, i64, i), 8);
+    auto status = ctx_.helperCall(b_, loc, "get_current_comm", {buffer, integer(i64, 16)});
+    if (failed(status))
+      return failure();
+    Value statusOK = LLVM::ICmpOp::create(b_, loc, LLVM::ICmpPredicate::eq,
+                                         *status, zero);
+    auto *read = new Block();
+    auto *compareLiteral = new Block();
+    auto *done = new Block();
+    func_.getBody().push_back(read);
+    func_.getBody().push_back(compareLiteral);
+    func_.getBody().push_back(done);
+    Value matched = done->addArgument(b_.getI1Type(), loc);
+    Value noMatch = integer(b_.getI1Type(), 0);
+    LLVM::CondBrOp::create(b_, loc, statusOK, read, ValueRange{}, done,
+                           ValueRange{noMatch});
+    b_.setInsertionPointToStart(read);
+    Value terminated = noMatch;
+    Value zeroByte = integer(i8, 0);
+    for (unsigned i = 0; i < 16; ++i) {
+      Value byte = LLVM::LoadOp::create(b_, loc, i8, at(buffer, i8, i), 1);
+      Value nul = LLVM::ICmpOp::create(b_, loc, LLVM::ICmpPredicate::eq,
+                                       byte, zeroByte);
+      terminated = LLVM::OrOp::create(b_, loc, terminated, nul);
+    }
+    LLVM::CondBrOp::create(b_, loc, terminated, compareLiteral, ValueRange{},
+                           done, ValueRange{noMatch});
+
+    b_.setInsertionPointToStart(compareLiteral);
+    StringRef literal = match.getLiteral();
+    for (auto [i, character] : llvm::enumerate(literal)) {
+      auto *next = new Block();
+      func_.getBody().push_back(next);
+      Value byte = LLVM::LoadOp::create(b_, loc, i8, at(buffer, i8, i), 1);
+      Value want = integer(i8, static_cast<uint8_t>(character));
+      Value same = LLVM::ICmpOp::create(b_, loc, LLVM::ICmpPredicate::eq,
+                                        byte, want);
+      LLVM::CondBrOp::create(b_, loc, same, next, ValueRange{}, done,
+                             ValueRange{noMatch});
+      b_.setInsertionPointToStart(next);
+    }
+    Value end = LLVM::LoadOp::create(b_, loc, i8,
+                                     at(buffer, i8, literal.size()), 1);
+    Value exact = LLVM::ICmpOp::create(b_, loc, LLVM::ICmpPredicate::eq,
+                                       end, zeroByte);
+    LLVM::BrOp::create(b_, loc, ValueRange{exact}, done);
+    b_.setInsertionPointToStart(done);
+    bind(match.getStatus(), *status);
+    bind(match.getMatched(), matched);
+    return success();
+  }
+
+  // One guarded chain into a join with the i1 decision. Every exit passes a
+  // constant; a pointer is tested for null before any read through it. The
+  // raw decision check rebuilds connect::steps() from exactly this shape.
+  if (auto deny = dyn_cast<ConnectIPv4DenyOp>(op)) {
+    namespace c = bpfmlir::connect;
+    auto prefix = c::parseIPv4Prefix(deny.getPrefix());
+    if (!prefix)
+      return deny.emitOpError("prefix does not parse");
+    std::optional<c::IPv6Prefix> prefix6;
+    if (deny.coversNativeIPv6()) {
+      prefix6 = deny.getPrefix6() ? c::parseIPv6Prefix(*deny.getPrefix6()) : std::nullopt;
+      if (!prefix6)
+        return deny.emitOpError("allow6 prefix does not parse");
+    }
+    Type i1 = b_.getI1Type(), i8 = b_.getI8Type(), i16 = b_.getI16Type(),
+         i32 = b_.getI32Type(), i64 = b_.getI64Type();
+    auto integer = [&](Type type, int64_t value) -> Value {
+      return LLVM::ConstantOp::create(b_, loc, type, b_.getIntegerAttr(type, value));
+    };
+    auto block = [&]() {
+      auto *result = new Block();
+      func_.getBody().push_back(result);
+      return result;
+    };
+    Block *done = block();
+    Value decision = done->addArgument(i1, loc);
+    Value allow = integer(i1, 0), denied = integer(i1, 1);
+    // exitWhen: the compare value that leaves the chain with exitValue.
+    auto step = [&](LLVM::ICmpPredicate predicate, Value lhs, Value rhs,
+                    bool exitWhen, Value exitValue) {
+      Value cond = LLVM::ICmpOp::create(b_, loc, predicate, lhs, rhs);
+      Block *next = block();
+      if (exitWhen)
+        LLVM::CondBrOp::create(b_, loc, cond, done, ValueRange{exitValue}, next, ValueRange{});
+      else
+        LLVM::CondBrOp::create(b_, loc, cond, next, ValueRange{}, done, ValueRange{exitValue});
+      b_.setInsertionPointToStart(next);
+    };
+    auto arg = [&](int64_t index, Type type) -> Value {
+      return bpfabi::CtxArgOp::create(
+          b_, loc, type, remap(deny.getCtx()), b_.getI64IntegerAttr(index),
+          b_.getI64IntegerAttr(bpfabi::kTracingArgBytes * index),
+          b_.getI64IntegerAttr(bpfabi::kTracingArgBytes));
+    };
+    auto field = [&](Type type, Value base, StringRef structure, StringRef name) -> Value {
+      auto load = bpfabi::CoreFieldLoadOp::create(b_, loc, type, base,
+                                                  b_.getStringAttr(structure),
+                                                  b_.getStringAttr(name));
+      tagBTFAccess(load, "ebpf.lsm.connect_ipv4_deny");
+      return load.getResult();
+    };
+    Value null = LLVM::ZeroOp::create(b_, loc, ctx_.ptrTy());
+    Value sock = arg(0, ctx_.ptrTy());
+    step(LLVM::ICmpPredicate::eq, sock, null, true, allow);
+    step(LLVM::ICmpPredicate::eq, field(i16, sock, "socket", "type"),
+         integer(i16, c::kSockStream), false, allow);
+    Value sk = field(ctx_.ptrTy(), sock, "socket", "sk");
+    step(LLVM::ICmpPredicate::eq, sk, null, true, allow);
+    step(LLVM::ICmpPredicate::eq, field(i16, sk, "sock", "sk_protocol"),
+         integer(i16, c::kIpprotoTcp), false, allow);
+    Value address = arg(1, ctx_.ptrTy());
+    step(LLVM::ICmpPredicate::eq, address, null, true, denied);
+    Value length = LLVM::TruncOp::create(b_, loc, i32, arg(2, i64));
+    step(LLVM::ICmpPredicate::slt, length, integer(i32, c::kFamilyBytes), true, denied);
+    Value family = field(i16, address, "sockaddr", "sa_family");
+    auto saData = [&]() {
+      auto data = bpfabi::CoreFieldAddrOp::create(b_, loc, ctx_.ptrTy(), address,
+                                                  b_.getStringAttr("sockaddr"),
+                                                  b_.getStringAttr("sa_data"));
+      tagBTFAccess(data, "ebpf.lsm.connect_ipv4_deny");
+      return data.getResult();
+    };
+    auto byteAt = [&](Value base, int64_t offset) -> Value {
+      Value at = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), i8, base,
+                                     ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(offset)});
+      return LLVM::LoadOp::create(b_, loc, i8, at, 1);
+    };
+    // The prefix test on four network-order bytes, then the final allow.
+    auto prefixTest = [&](llvm::function_ref<Value(unsigned)> byteOf) {
+      for (unsigned i = 0; i < 4; ++i) {
+        uint8_t mask = prefix->mask(i);
+        if (!mask)
+          continue;
+        Value byte = byteOf(i);
+        if (mask != 0xff)
+          byte = LLVM::AndOp::create(b_, loc, byte, integer(i8, mask));
+        step(LLVM::ICmpPredicate::eq, byte, integer(i8, prefix->network[i]), false, denied);
+      }
+      LLVM::BrOp::create(b_, loc, ValueRange{allow}, done);
+    };
+    if (!deny.coversMapped()) {
+      // IPv4 only: the original chain, unchanged.
+      step(LLVM::ICmpPredicate::eq, family, integer(i16, c::kAfInet), false, allow);
+      step(LLVM::ICmpPredicate::slt, length, integer(i32, c::kSockaddrInBytes), true, denied);
+      Value data = saData();
+      prefixTest([&](unsigned i) { return byteAt(data, c::kAddrInSaData + i); });
+    } else {
+      // Both representations: the family forks into the AF_INET and AF_INET6
+      // paths, and each passes its four address bytes to one join that holds
+      // the single prefix test.
+      Block *join = block();
+      std::array<Value, 4> joined;
+      for (unsigned i = 0; i < 4; ++i)
+        joined[i] = join->addArgument(i8, loc);
+      Block *inet = block(), *inet6 = block();
+      Value isInet = LLVM::ICmpOp::create(b_, loc, LLVM::ICmpPredicate::eq, family,
+                                          integer(i16, c::kAfInet));
+      LLVM::CondBrOp::create(b_, loc, isInet, inet, ValueRange{}, inet6, ValueRange{});
+
+      b_.setInsertionPointToStart(inet);
+      step(LLVM::ICmpPredicate::slt, length, integer(i32, c::kSockaddrInBytes), true, denied);
+      Value data = saData();
+      SmallVector<Value, 4> v4;
+      for (unsigned i = 0; i < 4; ++i)
+        v4.push_back(byteAt(data, c::kAddrInSaData + i));
+      LLVM::BrOp::create(b_, loc, v4, join);
+
+      b_.setInsertionPointToStart(inet6);
+      step(LLVM::ICmpPredicate::eq, family, integer(i16, c::kAfInet6), false, allow);
+      step(LLVM::ICmpPredicate::slt, length, integer(i32, c::kSockaddrIn6Bytes), true, denied);
+      // One bounded copy of sin6_addr into a private buffer; its status is
+      // tested before any byte of the buffer is read.
+      Value buf = allocaFor(LLVM::LLVMArrayType::get(i8, c::kSin6AddrBytes), loc);
+      cast<LLVM::AllocaOp>(buf.getDefiningOp()).setAlignment(8);
+      // Zeroed first, as for the other bounded reads: every byte has one
+      // plain definition before the copy.
+      for (int64_t at = 0; at < c::kSin6AddrBytes; at += 8) {
+        Value slot = at ? Value(LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), i8, buf,
+                                                    ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(at)}))
+                        : buf;
+        LLVM::StoreOp::create(b_, loc, integer(i64, 0), slot, 8);
+      }
+      Value src = LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), i8, address,
+                                      ArrayRef<LLVM::GEPArg>{static_cast<int32_t>(c::kSin6AddrOffset)});
+      FailureOr<Value> status = ctx_.helperCall(
+          b_, loc, "probe_read_kernel", {buf, integer(i64, c::kSin6AddrBytes), src});
+      if (failed(status))
+        return failure();
+      step(LLVM::ICmpPredicate::eq, *status, integer(i64, 0), false, denied);
+      // The mapped discriminator. Without native IPv6 coverage a not-mapped
+      // address is allowed; with it, every not-mapped edge goes to the one
+      // native block below.
+      Block *native = prefix6 ? block() : nullptr;
+      auto discriminate = [&](unsigned i, int64_t want) {
+        if (!native)
+          return step(LLVM::ICmpPredicate::eq, byteAt(buf, i), integer(i8, want), false, allow);
+        Value cond = LLVM::ICmpOp::create(b_, loc, LLVM::ICmpPredicate::eq,
+                                          byteAt(buf, i), integer(i8, want));
+        Block *next = block();
+        LLVM::CondBrOp::create(b_, loc, cond, next, ValueRange{}, native, ValueRange{});
+        b_.setInsertionPointToStart(next);
+      };
+      for (unsigned i = 0; i < c::kMappedZeroBytes; ++i)
+        discriminate(i, 0);
+      for (unsigned i = c::kMappedZeroBytes; i < c::kMappedIPv4At; ++i)
+        discriminate(i, 0xff);
+      SmallVector<Value, 4> v6;
+      for (unsigned i = 0; i < 4; ++i)
+        v6.push_back(byteAt(buf, c::kMappedIPv4At + i));
+      LLVM::BrOp::create(b_, loc, v6, join);
+      if (native) {
+        // The native IPv6 prefix test on the copied bytes, in network order.
+        b_.setInsertionPointToStart(native);
+        for (unsigned i = 0; i < 16; ++i) {
+          uint8_t mask = prefix6->mask(i);
+          if (!mask)
+            continue;
+          Value byte = byteAt(buf, i);
+          if (mask != 0xff)
+            byte = LLVM::AndOp::create(b_, loc, byte, integer(i8, mask));
+          step(LLVM::ICmpPredicate::eq, byte, integer(i8, prefix6->network[i]), false, denied);
+        }
+        LLVM::BrOp::create(b_, loc, ValueRange{allow}, done);
+      }
+
+      b_.setInsertionPointToStart(join);
+      prefixTest([&](unsigned i) { return joined[i]; });
+    }
+    b_.setInsertionPointToStart(done);
+    bind(deny.getDeny(), decision);
+    return success();
+  }
+
+  if (isa<FilePathMatchOp, EntryFilenameMatchOp>(op)) {
+    auto match = dyn_cast<FilePathMatchOp>(op);
+    auto filename = dyn_cast<EntryFilenameMatchOp>(op);
+    constexpr unsigned capacity = 64;
+    Type i8 = b_.getI8Type(), i32 = b_.getI32Type(), i64 = b_.getI64Type();
+    auto integer = [&](Type type, int64_t value) -> Value {
+      return LLVM::ConstantOp::create(b_, loc, type, b_.getIntegerAttr(type, value));
+    };
+    auto compare = [&](LLVM::ICmpPredicate predicate, Value lhs, Value rhs) -> Value {
+      return LLVM::ICmpOp::create(b_, loc, predicate, lhs, rhs);
+    };
+    auto both = [&](Value lhs, Value rhs) -> Value {
+      return LLVM::AndOp::create(b_, loc, lhs, rhs);
+    };
+    auto block = [&]() {
+      auto *result = new Block();
+      func_.getBody().push_back(result);
+      return result;
+    };
+    auto at = [&](Value base, Type element, int32_t index) -> Value {
+      return LLVM::GEPOp::create(b_, loc, ctx_.ptrTy(), element, base,
+                                 ArrayRef<LLVM::GEPArg>{index});
+    };
+    Value buffer = allocaFor(LLVM::LLVMArrayType::get(i64, capacity / 8), loc);
+    cast<LLVM::AllocaOp>(buffer.getDefiningOp()).setAlignment(8);
+    for (unsigned i = 0; i < capacity / 8; ++i)
+      LLVM::StoreOp::create(b_, loc, integer(i64, 0), at(buffer, i64, i), 8);
+    Value status;
+    Value falseValue;
+    Block *done;
+    Value matched;
+    if (filename) {
+      falseValue = integer(b_.getI1Type(), 0);
+      done = block();
+      matched = done->addArgument(b_.getI1Type(), loc);
+      auto require = [&](Value condition) {
+        Block *next = block();
+        LLVM::CondBrOp::create(b_, loc, condition, next, ValueRange{}, done,
+                               ValueRange{falseValue});
+        b_.setInsertionPointToStart(next);
+      };
+      Value bits = bpfabi::CtxArgOp::create(
+          b_, loc, i64, remap(filename.getCtx()), b_.getI64IntegerAttr(1),
+          b_.getI64IntegerAttr(bpfabi::kTracingArgBytes),
+          b_.getI64IntegerAttr(bpfabi::kTracingArgBytes));
+      require(compare(LLVM::ICmpPredicate::ne, bits, integer(i64, 0)));
+      require(compare(LLVM::ICmpPredicate::ult, bits, integer(i64, -4095)));
+      Value base = LLVM::IntToPtrOp::create(b_, loc, ctx_.ptrTy(), bits);
+      Value address = bpfabi::CoreFieldAddrOp::create(
+          b_, loc, ctx_.ptrTy(), base, b_.getStringAttr("filename"),
+          b_.getStringAttr("name"));
+      Value slot = allocaFor(i64, loc);
+      cast<LLVM::AllocaOp>(slot.getDefiningOp()).setAlignment(8);
+      LLVM::StoreOp::create(b_, loc, integer(i64, 0), slot, 8);
+      auto pointerStatus = ctx_.helperCall(
+          b_, loc, "probe_read_kernel", {slot, integer(i64, 8), address});
+      if (failed(pointerStatus))
+        return failure();
+      require(compare(LLVM::ICmpPredicate::eq, *pointerStatus, integer(i64, 0)));
+      Value nameBits = LLVM::LoadOp::create(b_, loc, i64, slot, 8);
+      require(compare(LLVM::ICmpPredicate::ne, nameBits, integer(i64, 0)));
+      Value name = LLVM::IntToPtrOp::create(b_, loc, ctx_.ptrTy(), nameBits);
+      auto stringStatus = ctx_.helperCall(
+          b_, loc, "probe_read_kernel_str", {buffer, integer(i64, capacity), name});
+      if (failed(stringStatus))
+        return failure();
+      status = *stringStatus;
+    } else {
+      Value path = bpfabi::CoreFieldAddrOp::create(
+          b_, loc, ctx_.ptrTy(), remap(match.getFile()), b_.getStringAttr("file"),
+          b_.getStringAttr("f_path"));
+      auto resolver = bpfabi::KfuncCallOp::create(
+          b_, loc, TypeRange{i32}, b_.getStringAttr("bpf_path_d_path"),
+          UnitAttr(), ValueRange{path, buffer, integer(i64, capacity)});
+      status = resolver.getResult(0);
+      falseValue = integer(b_.getI1Type(), 0);
+    }
+    bool exact = match &&
+                 match->getParentOfType<ProgramOp>().getKind() == "lsm_s";
+    bool classify = match && match.getOutcome();
+    Value classification;
+    Value zeroByte = integer(i8, 0), slash = integer(i8, '/');
+    Type statusType = status.getType();
+    Value validLength = both(compare(LLVM::ICmpPredicate::sge, status, integer(statusType, 2)),
+                             compare(LLVM::ICmpPredicate::sle, status,
+                                     integer(statusType, filename ? capacity - 1 : capacity)));
+    if (match) {
+      done = block();
+      matched = done->addArgument(b_.getI1Type(), loc);
+      if (classify)
+        classification = done->addArgument(i32, loc);
+    }
+    SmallVector<Value, 2> invalid{falseValue}, malformed{falseValue},
+        nonmatch{falseValue};
+    if (classify) {
+      Value failure = integer(i32, 3);
+      Value badBytes = integer(i32, 4);
+      invalid.push_back(LLVM::SelectOp::create(
+          b_, loc, compare(LLVM::ICmpPredicate::slt, status, integer(i32, 0)),
+          failure, badBytes));
+      malformed.push_back(badBytes);
+      nonmatch.push_back(integer(i32, 6));
+    }
+    Block *read = block();
+    LLVM::CondBrOp::create(b_, loc, validLength, read, ValueRange{}, done,
+                           invalid);
+    StringRef literal = filename ? filename.getLiteral() : match.getLiteral();
+    // Every edge to complete has validated a NUL at or after the component
+    // boundary. Reload there so the scan doesn't keep a literal's worth of
+    // scalar values live across the validation branches.
+    Block *complete = block();
+    for (unsigned i = 0; i < capacity; ++i) {
+      b_.setInsertionPointToStart(read);
+      Value byte = LLVM::LoadOp::create(b_, loc, i8, at(buffer, i8, i), 1);
+      Value last = compare(LLVM::ICmpPredicate::eq, status, integer(statusType, i + 1));
+      if (i + 1 == capacity) {
+        Value terminated = compare(LLVM::ICmpPredicate::eq, byte, zeroByte);
+        LLVM::CondBrOp::create(b_, loc, both(last, terminated), complete,
+                               ValueRange{}, done, malformed);
+        break;
+      }
+      Block *more = block();
+      if (i < literal.size() && !classify) {
+        // A shorter reply cannot match this literal.
+        LLVM::CondBrOp::create(b_, loc, last, done, ValueRange{falseValue},
+                               more, ValueRange{});
+      } else {
+        Block *checkTerminator = block();
+        LLVM::CondBrOp::create(b_, loc, last, checkTerminator, ValueRange{},
+                               more, ValueRange{});
+        b_.setInsertionPointToStart(checkTerminator);
+        Value terminated = compare(LLVM::ICmpPredicate::eq, byte, zeroByte);
+        if (i < literal.size())
+          LLVM::CondBrOp::create(b_, loc, terminated, done, nonmatch,
+                                 done, malformed);
+        else
+          LLVM::CondBrOp::create(b_, loc, terminated, complete, ValueRange{},
+                                 done, malformed);
+      }
+      b_.setInsertionPointToStart(more);
+      Value validByte = i == 0 ? compare(LLVM::ICmpPredicate::eq, byte, slash)
+                               : compare(LLVM::ICmpPredicate::ne, byte, zeroByte);
+      read = block();
+      LLVM::CondBrOp::create(b_, loc, validByte, read, ValueRange{}, done,
+                             malformed);
+    }
+    b_.setInsertionPointToStart(complete);
+    // Keep mismatch paths out of the remaining comparisons. Materializing
+    // every equality as a live boolean can exhaust the BPF verifier budget.
+    for (auto [i, character] : llvm::enumerate(literal)) {
+      Block *next = block();
+      Value byte = LLVM::LoadOp::create(b_, loc, i8, at(buffer, i8, i), 1);
+      Value same = compare(LLVM::ICmpPredicate::eq, byte,
+                           integer(i8, static_cast<uint8_t>(character)));
+      LLVM::CondBrOp::create(b_, loc, same, next, ValueRange{}, done,
+                             nonmatch);
+      b_.setInsertionPointToStart(next);
+    }
+    Value boundary = LLVM::LoadOp::create(
+        b_, loc, i8, at(buffer, i8, literal.size()), 1);
+    Value matches = compare(LLVM::ICmpPredicate::eq, boundary, zeroByte);
+    if (exact) {
+      Value completeLength = compare(LLVM::ICmpPredicate::eq, status,
+                                     integer(statusType, literal.size() + 1));
+      matches = both(matches, completeLength);
+    } else if (literal != "/") {
+      Value child = compare(LLVM::ICmpPredicate::eq, boundary, slash);
+      matches = LLVM::OrOp::create(b_, loc, matches, child);
+    }
+    SmallVector<Value, 2> answer{matches};
+    if (classify)
+      answer.push_back(LLVM::SelectOp::create(b_, loc, matches, integer(i32, 5),
+                                             nonmatch.back()));
+    LLVM::BrOp::create(b_, loc, answer, done);
+    b_.setInsertionPointToStart(done);
+    if (filename)
+      bind(filename.getMatched(), matched);
+    else {
+      bind(match.getStatus(), status);
+      bind(match.getMatched(), matched);
+      if (classify)
+        bind(match.getOutcome(), classification);
+    }
+    return success();
+  }
+
   if (isa<CtxStackOp, KernelDPathOp, StrSnprintfOp>(op)) {
     auto rt = cast<RecordType>(cast<ReservationType>(op.getOperand(0).getType()).getRecordType());
     StringRef field = op.getAttrOfType<StringAttr>("field").getValue();
@@ -4621,6 +5225,12 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     bind(rd.getCount(), LLVM::TruncOp::create(b_, loc, b_.getI32Type(), count));
     return success();
   }
+  // probe_read_user_str into the field; the status stays raw. On success the
+  // helper does not write the bytes after the NUL, so the reservation must be
+  // fully written first (record.make and store_record). An empty string
+  // returns 1 on 7.1.8 but 0 on 6.12.111 and 6.6.157 (strncpy_from_user_nofault
+  // changed), so the status is not normalized: an empty string is the signed
+  // status >= 0 with field[0] == 0.
   if (auto rs = dyn_cast<UserReadStrOp>(op)) {
     auto rt = cast<RecordType>(cast<ReservationType>(rs.getReservation().getType()).getRecordType());
     FailureOr<RecordTemplate> t = ctx_.recordTemplate(&op, rt.getSymbol(), (rs.getField() + "[]").str());
@@ -4813,6 +5423,9 @@ LogicalResult ProgramLowering::convertOp(Operation &op) {
     // pointer addition or verifier cannot establish a bounded range. Failure
     // follows the out-of-bounds zero-result path. Constants need no such
     // branch. Defensively reject unsupported widths before constructing IR.
+    // The zero of an out-of-range read is a value the program goes on with
+    // (for example as a map lookup key), unlike a C early return on a short
+    // frame; inputs that must not act on short frames guard with packet.check.
     unsigned bits0 = cast<IntegerType>(packet.getResult().getType()).getWidth();
     if (bits0 != 8 && bits0 != 16 && bits0 != 32 && bits0 != 64)
       return packet.emitOpError() << "cannot lower a " << bits0 << "-bit packet read";

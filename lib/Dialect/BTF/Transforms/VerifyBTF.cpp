@@ -65,6 +65,12 @@ bool validIdentifier(StringRef n) {
   return true;
 }
 
+// A rejected BTF is not a failed load: libbpf drops a broken BTF silently
+// ("BTF is optional, ignoring") and carries on, so a load that succeeds proves
+// nothing about the BTF. The K rules therefore stop the compile instead.
+// The C rules are this compiler's own limits and the kernel may accept the
+// shape (128-bit integers, duplicate member names); for C1, C3 and C4 the
+// compiler's rejection is the only oracle, with no kernel comparison.
 struct Checker {
   CheckTally tally;
   void verdict(Operation *op, bool ok, StringRef rule, const Twine &what) {
@@ -90,6 +96,9 @@ struct Checker {
       name(st, m.getName(), "K1", "member");
       verdict(st, seen.insert(m.getName()).second, "C2",
               "member \"" + m.getName() + "\" appears twice");
+      // A reversed field list is BTF the 7.1.8 kernel rejects. The schema did
+      // not check field order or names when this rule was added, so this check
+      // is what stops such a schema before emission.
       verdict(st, m.getOffsetBits() >= last, "K3",
               "member \"" + m.getName() + "\" at bit " + Twine(m.getOffsetBits()) +
                   " comes before the previous member (bit " + Twine(last) +
@@ -140,7 +149,10 @@ struct Checker {
     name(v, v.getSymName(), "K1", "variable");
     // emitted globals use global_allocated linkage.
     tally.add(CheckVerdict::Verified);
-    // loader fills DATASEC sizes/offsets from ELF.
+    // loader fills DATASEC sizes/offsets from ELF. Conditional, not Verified:
+    // a raw object .BTF with DATASEC size 0 is rejected by the 7.1.8 kernel
+    // ("size == 0") and is accepted only through a loader that fills the
+    // sizes and offsets in.
     tally.add(CheckVerdict::Conditional);
     if (v.getSection() == ".maps") {
       auto s = dyn_cast<AnonStructAttr>(v.getType());

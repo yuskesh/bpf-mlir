@@ -8,6 +8,7 @@ target_link_libraries(BpfMLIREBPFSchema PUBLIC LLVMSupport BpfMLIRKernelABI)
 # translation. Preserve the root build's direct-link include safeguards.
 add_library(BpfMLIREBPFObject STATIC
   ObjectEmitter.cpp
+  EffectFormat.cpp
   PresentCost.cpp
   PresentOutline.cpp)
 target_link_libraries(BpfMLIREBPFObject PUBLIC

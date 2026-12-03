@@ -1,5 +1,6 @@
 //===- ObjectEmitter.cpp - emit BPF ELF with BTF ----------------------------===//
 #include "bpf-mlir/Target/EBPF/ObjectEmitter.h"
+#include "bpf-mlir/Target/EBPF/EffectFormat.h"
 
 #include "bpf-mlir/Dialect/BPFABI/KernelABI.h"
 #include "bpf-mlir/Dialect/BTF/IR/BTFDialect.h"
@@ -7,6 +8,7 @@
 #include "bpf-mlir/Support/ProgramKinds.h"
 #include "bpf-mlir/Support/StructOpsTypes.h"
 #include "bpf-mlir/Support/TraceFormat.h"
+#include "bpf-mlir/Support/EffectFacts.h"
 
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Target/LLVMIR/Dialect/All.h"
@@ -306,6 +308,14 @@ struct Emitter {
   // naturally aligned offsets. BPFAbstractMemberAccess emits field-byte-offset
   // relocations in .BTF.ext. Match type/field/width against schema here because
   // ABI lowering does not read schema; reject any unresolved marker afterward.
+  //
+  // Why the width and sign checks matter: cilium/ebpf's CO-RE relocation does
+  // not compare an INT member's width or sign with the target kernel's, and a
+  // field the target lacks becomes a poisoned instruction without an error.
+  // The verifier and cilium both accept a declaration that is narrower than the
+  // kernel's field. So only the schema match here and the load-time check of the
+  // ELF's kfield requirement rows stop a wrong declaration; a successful load
+  // does not show that the read is right.
   void expandCoreMarkers() {
     std::map<std::string, std::pair<StructType *, DICompositeType *>> types;
     // Pointer fields may reference self or later types. Cache struct types/DI
@@ -455,7 +465,8 @@ struct Emitter {
         IRBuilder<> b(c);
         Value *p = fieldAddress(b, c->getArgOperand(0), steps, c->getFunction()->getName(), k->name, siteGuards);
         // kfield.load is always once: volatile prevents codegen from merging reads.
-        // Emit one B/H/W/DW load at the declared width.
+        // Emit one B/H/W/DW load at the declared width. Without volatile, the
+        // BPF backend did merge two reads of the same kernel field into one.
         llvm::Type *lt = !ptrField ? static_cast<llvm::Type *>(b.getIntNTy(kf->bits))
                                    : PointerType::getUnqual(m.getContext());
         LoadInst *ld = b.CreateAlignedLoad(lt, p, Align(kf->bits / 8), /*isVolatile=*/true);
@@ -491,7 +502,42 @@ struct Emitter {
       // Include integer kfield.store destinations. kaddr.read also takes
       // the address of a struct-pointer or void * field (it reads the pointer
       // with probe_read_kernel — ebpf-verify-kptr limits each op's field kinds).
-      if (!kf || !kf->embedded.empty() || (!kf->arrayCount && kf->strPtr)) {
+      bool resolverPath = kf && sname == "file" && fname == "f_path" &&
+                          kf->embedded == "path" && !mk->use_empty() &&
+                          llvm::all_of(mk->users(), [](User *user) {
+        auto *address = dyn_cast<CallInst>(user);
+        if (!address || !address->hasOneUse())
+          return false;
+        StringRef section = address->getFunction()->getSection();
+        if (section != "lsm/file_open" &&
+            section != "lsm.s/bprm_check_security")
+          return false;
+        auto *resolver = dyn_cast<CallInst>(*address->user_begin());
+        return resolver && resolver->getCalledFunction() &&
+               resolver->getCalledFunction()->getName() == "bpf_path_d_path" &&
+               resolver->arg_size() == 3 && resolver->getArgOperand(0) == address &&
+               resolver->getArgOperand(1) != address && resolver->getArgOperand(2) != address;
+      });
+      const auto *probeRead = mlir::bpfabi::lookupHelper("probe_read_kernel");
+      bool filenameAddress = kf && kf->strPtr && sname == "filename" &&
+                             fname == "name" && probeRead && !mk->use_empty() &&
+                             llvm::all_of(mk->users(), [&](User *user) {
+        auto *address = dyn_cast<CallInst>(user);
+        if (!address || !address->hasOneUse() ||
+            address->getFunction()->getSection() != "fentry/do_file_open")
+          return false;
+        auto *read = dyn_cast<CallInst>(*address->user_begin());
+        if (!read || read->arg_size() != 3 || read->getArgOperand(2) != address)
+          return false;
+        auto *callee = dyn_cast<ConstantExpr>(read->getCalledOperand());
+        auto *id = callee && callee->getOpcode() == Instruction::IntToPtr
+                       ? dyn_cast<ConstantInt>(callee->getOperand(0))
+                       : nullptr;
+        auto *width = dyn_cast<ConstantInt>(read->getArgOperand(1));
+        return id && id->equalsInt(probeRead->id) && width && width->equalsInt(8);
+      });
+      if (!kf || (!kf->embedded.empty() && !resolverPath) ||
+          (!kf->arrayCount && kf->strPtr && !filenameAddress)) {
         diags.error("CO-RE address of \"" + rest.str() + "\": not an array, integer or pointer field declared in btf.scope @kernel");
         continue;
       }
@@ -503,8 +549,10 @@ struct Emitter {
         IRBuilder<> b(c);
         Value *p = fieldAddress(b, c->getArgOperand(0), steps, c->getFunction()->getName(), k->name, siteGuards);
         c->replaceAllUsesWith(p);
-        addKField({c->getFunction()->getName().str(), k->name, fname.str(),
+        if (!resolverPath)
+          addKField({c->getFunction()->getName().str(), k->name, fname.str(),
                            kf->arrayCount  ? "[" + std::to_string(kf->arrayCount) + "]" + (kf->isSigned ? "i8" : "u8")
+                           : filenameAddress ? std::string("strptr")
                            : kf->voidPtr   ? std::string("ptr:void") // format 25.
                            : !kf->ptrTo.empty() ? "ptr:" + kf->ptrTo
                                            : (kf->isSigned ? "i" : "u") + std::to_string(kf->bits)}, siteGuards); // Integer stores record the same field contract as loads.
@@ -1320,6 +1368,15 @@ struct Emitter {
       // Probes emit attach/arch, fixed pt_regs ctxfield rows and parameter types.
       // Precheck matches target BTF offsets and FUNC_PROTO for kprobes; uprobes
       // additionally emit binary SHA-256 and match uprobearg against DWARF.
+      //
+      // These rows carry the whole safety argument, because the program reads
+      // raw registers at fixed pt_regs offsets (not CO-RE): a wrong register or
+      // offset loads and runs, and reads the wrong value. So every mismatch and
+      // every Unknown answer stops the load. For kprobes, cilium's link.Kprobe
+      // silently retries a failed attach to X as __x64_X, so the reader also
+      // requires that X exists and __x64_X does not (attach_alias). A uprobe's
+      // arguments are matched only when the target compile unit is C or C++:
+      // a Go function (its register ABI) or an unknown language stops the load.
       bool isUprobe = ra.type == "uprobe";
       if (ra.type == "kprobe" || isUprobe) {
         const Program *decl = schema.program(p.symbol);
@@ -1553,6 +1610,11 @@ struct Emitter {
     // row for every arena map of a format-29 document).
     bool anyArena = llvm::any_of(emittedMaps, [](const EmittedMap &m) { return m.typeName == "arena"; });
     bool anyHelperTarget = llvm::any_of(progs, [](const ProgramRequirement &p) { return !p.helperTargets.empty(); });
+    // The header's format is the largest of the minimum formats of the row kinds
+    // that this ELF actually carries, not the newest format the compiler knows.
+    // An ELF without any newer row keeps its older format, so a reader that
+    // predates those rows still reads it. The rule and the minimum format of
+    // each row kind are defined in docs/requirements_format.md.
     std::string text = anySleepable ? "ebpf-requirements 32\n"
                        : anyHelperTarget ? "ebpf-requirements 31\n"
                        : anyNetkit ? "ebpf-requirements 30\n"
@@ -1824,7 +1886,29 @@ mlir::LogicalResult emitObject(mlir::ModuleOp module, const Schema &schema,
                                Diagnostics &diags, StringRef license,
                                llvm::raw_ostream *llvmIROut,
                                llvm::raw_ostream *presentCostOut,
-                               uint64_t presentOutlineThreshold, bool testSkipCoreRelocationPass) {
+                               uint64_t presentOutlineThreshold, bool testSkipCoreRelocationPass,
+                               llvm::raw_ostream *backendIROut, bool *ranCorePipeline) {
+  std::string effectsText;
+  if (auto raw = module->getAttr(bpfmlir::effects::kCertificates)) {
+    auto certificates = mlir::dyn_cast<mlir::ArrayAttr>(raw);
+    if (!certificates || !module->getAttrOfType<mlir::UnitAttr>(bpfmlir::effects::kVerified)) {
+      diags.error("effect certificates lack a successful stage-3 verification");
+      return mlir::failure();
+    }
+    if (module.lookupSymbol("__ebpf_effects")) {
+      diags.error("reserved effect metadata symbol __ebpf_effects collides with an input symbol");
+      return mlir::failure();
+    }
+    auto text = serializeEffects(certificates);
+    if (!text) {
+      diags.error(toString(text.takeError()));
+      return mlir::failure();
+    }
+    effectsText = std::move(*text);
+  } else if (module->hasAttr(bpfmlir::effects::kVerified)) {
+    diags.error("stage-3 effect verification marker has no source certificates");
+    return mlir::failure();
+  }
   // Reject a big-endian declaration before emitting little-endian BPF.
   auto checkLittle = [&](const ebpf::Type &t, StringRef where) {
     if (const auto *i = std::get_if<IntType>(&t.v))
@@ -2116,6 +2200,12 @@ mlir::LogicalResult emitObject(mlir::ModuleOp module, const Schema &schema,
   // LLVM emits DECL_TAG from argument DILocalVariable annotations in retainedNodes,
   // using argument index as component_idx. MLIR cannot represent them, so
   // replace each variable with an annotated one after translation.
+  //
+  // Whether the verifier reads such a tag depends on the kernel: 6.6.157
+  // accepts DECL_TAG in BTF but does not read it. So the ELF also carries an
+  // argtag requirement row: the loader probes the target with a tagged and an
+  // untagged program, and stops the load when the verifier does not read the
+  // tag or when that cannot be judged.
   for (auto &[name, perArg] : argTags) {
     Function *F = llvmModule->getFunction(name);
     DISubprogram *SP = F ? F->getSubprogram() : nullptr;
@@ -2183,6 +2273,9 @@ mlir::LogicalResult emitObject(mlir::ModuleOp module, const Schema &schema,
     // Explicit DILexicalBlockFile locations get synthetic <file>:<line> source
     // for used lines only; unused lines remain empty. This lets 6.6 diagnostics
     // display locations without disk reads. BTFToLLVMDI already bounds line <= 2^20.
+    // The 6.6.157 verifier log prints only a line's source text, so the
+    // synthetic text is what names the location there ("; idx.go:38"); 7.1.8
+    // and 6.12 print the text and the location ("; idx.go:38 @ idx.go:38").
     DenseMap<DIFile *, SmallVector<unsigned>> usedLines;
     for (Function &F : *llvmModule)
       for (Instruction &I : instructions(F))
@@ -2371,6 +2464,11 @@ mlir::LogicalResult emitObject(mlir::ModuleOp module, const Schema &schema,
     }
   }
 
+  if (backendIROut)
+    llvmModule->print(*backendIROut, nullptr);
+  if (ranCorePipeline)
+    *ranCorePipeline = hasCore && !testSkipCoreRelocationPass;
+
   legacy::PassManager pm;
   SmallVector<char, 0> objectBytes;
   raw_svector_ostream objectStream(objectBytes);
@@ -2385,7 +2483,47 @@ mlir::LogicalResult emitObject(mlir::ModuleOp module, const Schema &schema,
     diags.error("invalid emitted ELF: " + toString(std::move(err)));
     return mlir::failure();
   }
-  os.write(objectBytes.data(), objectBytes.size());
+  if (!effectsText.empty()) {
+    // Append non-runtime evidence after code generation. Legacy objects never
+    // pass through objcopy, and no metadata global can perturb BTF or codegen.
+    auto object = object::ObjectFile::createObjectFile(MemoryBufferRef(
+        StringRef(objectBytes.data(), objectBytes.size()), "effects output"));
+    if (!object) {
+      diags.error(toString(object.takeError()));
+      return mlir::failure();
+    }
+    auto *elf = dyn_cast<object::ELFObjectFileBase>(object->get());
+    if (!elf) {
+      diags.error("effect evidence requires ELF output");
+      return mlir::failure();
+    }
+    for (auto section : (*object)->sections()) {
+      auto name = section.getName();
+      if (!name) {
+        diags.error(toString(name.takeError()));
+        return mlir::failure();
+      }
+      if (*name == kEffectsSection) {
+        diags.error("reserved section .ebpf_effects already exists");
+        return mlir::failure();
+      }
+    }
+    objcopy::CommonConfig config;
+    config.AddSection.emplace_back(kEffectsSection, MemoryBuffer::getMemBufferCopy(effectsText));
+    SmallVector<char, 0> withEffects;
+    raw_svector_ostream effectStream(withEffects);
+    if (auto error = objcopy::elf::executeObjcopyOnBinary(config, objcopy::ELFConfig{}, *elf, effectStream)) {
+      diags.error(toString(std::move(error)));
+      return mlir::failure();
+    }
+    if (auto error = validateObjectLayout(StringRef(withEffects.data(), withEffects.size()))) {
+      diags.error("invalid effect-bearing ELF: " + toString(std::move(error)));
+      return mlir::failure();
+    }
+    os.write(withEffects.data(), withEffects.size());
+  } else {
+    os.write(objectBytes.data(), objectBytes.size());
+  }
   return mlir::success();
 }
 

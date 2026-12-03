@@ -6,6 +6,15 @@
 // Fill missing DISubprogram argument types and named retained variables:
 // pointers are void*, integers are unsigned by width, names are a0/a1/etc.
 // Kernel rejects BTF FUNC arguments without names.
+//
+// Why outline: a reservation's null check jumps over the present region with a
+// signed 16-bit offset. A region with many stores exceeds that jump, and the
+// BPF backend fails with "Branch target out of insn range". Without outlining,
+// the limit was reached at about 109 KB of all-zero fields, 75 KB of constant
+// bytes or 33 KB of runtime bytes. Moving the region into its own function
+// leaves the check a one-instruction jump. A branch inside the outlined
+// function can still be too long (one arm that stores about 128 KB); the
+// compiler then reports that as a named error.
 //===----------------------------------------------------------------------===//
 
 #include "bpf-mlir/Target/EBPF/PresentOutline.h"

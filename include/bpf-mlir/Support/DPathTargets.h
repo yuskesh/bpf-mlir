@@ -13,6 +13,10 @@
 
 namespace mlir::ebpf {
 
+// vfs_getattr attaches on every target, but it is inlined into the stat
+// path of some kernels, where an ordinary stat does not fire it (firing was
+// observed on 6.12.111 only). security_inode_getattr needs CONFIG_SECURITY:
+// without it the symbol is absent and the load stops loudly.
 inline constexpr llvm::StringLiteral kDPathTargets[] = {"vfs_getattr", "security_inode_getattr"};
 
 inline bool isDPathTarget(llvm::StringRef target) {

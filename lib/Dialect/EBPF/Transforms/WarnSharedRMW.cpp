@@ -5,7 +5,10 @@
 // of the same location is a non-atomic read-modify-write: programs running on
 // other CPUs at the same time lose updates. Neither the verifier nor the
 // compiler rejects it. This pass warns (opt-in: ebpf-compile --warn-shared-rmw)
-// and changes no IR.
+// and changes no IR. It is opt-in because a downstream frontend fails closed on
+// a warning kind it does not know (docs/diagnostics.md), and the rule matches
+// many existing inputs (single-CPU tests, workloads shaped like their C
+// equivalents). The default output (ELF, stderr, rc) does not change.
 //
 // The rules are rmwprobe's (kernel/cmd/rmwprobe — docs/tools/rmwprobe.md)
 // within one function:
@@ -199,6 +202,9 @@ private:
                         cast<MapType>(fe.getMap().getType()).getKind().str(), ""};
       return std::nullopt;
     }
+    // A timer callback's own value warns like any shared value; the callback
+    // may not run concurrently on the same value, so some of these warnings can
+    // be false positives (no exclusion rule is added for them).
     if (auto tc = dyn_cast_or_null<TimerCallbackOp>(owner)) {
       std::string kind;
       auto it = bindKinds.find(tc.getMap());
@@ -407,6 +413,8 @@ private:
       const Location &l = src.loc;
       if (l.root != at->root || l.key != at->key || (!anyPath && l.path != at->path))
         continue;
+      // Only a load and a write inside the same spin.region are excluded: a
+      // value loaded outside the lock and written inside it still loses updates.
       if (ws && spin(src.op) == ws)
         continue; // Load and write inside the same spin.region.
       if (!first || i < *first)
@@ -417,6 +425,8 @@ private:
     std::string what = at->kind == "global" ? "the .bss global @" + at->global
                      : at->kind.empty() ? std::string("a map value whose map kind is not known in this function (not shown to be per-CPU)") : "a shared " + at->kind + " map value";
     std::string same = at->kind == "global" ? "the same global" : "the same location";
+    // Keep the prefix "a non-atomic read-modify-write of" stable: a downstream
+    // that passes the flag recognizes the warning kind by it (docs/diagnostics.md).
     InFlightDiagnostic d = mlir::emitWarning(op->getLoc());
     d << "a non-atomic read-modify-write of " << what << ": ";
     if (delta)

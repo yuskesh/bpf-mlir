@@ -11,6 +11,7 @@
 #include "bpf-mlir/Dialect/EBPF/Transforms/Passes.h"
 #include "bpf-mlir/Dialect/EBPF/Transforms/PacketNeutral.h"
 #include "bpf-mlir/Dialect/EBPF/Transforms/WindowPath.h"
+#include "bpf-mlir/Support/DecisionFacts.h"
 
 #include "bpf-mlir/Dialect/EBPF/IR/EBPFDialect.h"
 
@@ -292,6 +293,14 @@ private:
     // values. Rechecking the new bounded value leaves a genuine false edge
     // to out, avoiding constant/unknown path merges at pointer addition that
     // speculative non-root verification rejects with REASON_PATHS.
+    // Without the mask, 6.12 and 6.6 rejected these indexes for loaders
+    // without CAP_PERFMON ("unbounded min value"). The recheck replaces a
+    // select clamp on purpose: after a spill the clamp's direction is unknown
+    // to the verifier, so the clamp itself delivered a constant and an
+    // unknown value to the same addition, and 6.6 rejected it for such
+    // loaders ("tried to add from different maps, paths or scalars"). The mask bounds the index independently of register
+    // allocation only when the mask range fits inside the record value; ABI
+    // lowering warns about arrays where it does not.
     if (maskCheckedIndex) {
       SmallVector<Value> ms;
       // Direct constants (including unrolled IVs) need no mask: verifier already
@@ -341,6 +350,14 @@ private:
   // loadOff>=base and width<=len-(loadOff-base). Do not convert nested,
   // variable-offset, out-of-window or post-nonneutral reads. The original
   // out-of-range zero result cannot occur within the proven range.
+  // A window_load reads from the window pointer with no range check of its
+  // own, unlike packet.load; this cut an LPM lookup input from 99 to 46
+  // processed instructions (equivalent C: 45) on all three kernels at root,
+  // with and without strict alignment, and on 7.1.8 without root.
+  // Stopping at the first non-neutral operation matters: before that rule, a
+  // packet.load after adjust_head in the entry block became a read through
+  // the stale window, and the structured exit check then rejected a correct
+  // program.
   void windowLoads(PacketCheckOp pc) {
     APInt baseC;
     if (!matchPattern(pc.getOffset(), m_ConstantInt(&baseC)) || baseC.getActiveBits() > 63)
@@ -375,6 +392,9 @@ private:
   // operations/regions: retain the common dominator without duplication.
   // Every potentially crossed operation, including nested ones, must be
   // PacketNeutral. Never cross writes, pointer invalidators or unknown calls.
+  // The motion exists because a loaded packet byte that stays live across a
+  // helper call is spilled and reloaded around it; on the flow-monitor
+  // workload this was one of the two main differences from equivalent C.
   static bool crossable(Operation *op) { return isPacketNeutral(op); }
   void sinkWindowLoads(PacketCheckOp pc) {
     Block &in = pc.getInRange().front();
@@ -587,11 +607,21 @@ private:
     auto *elseBlk = new Block();
     parent->getBlocks().insert(std::next(thenBlk->getIterator()), elseBlk);
     OpBuilder b(vi);
-    cf::CondBranchOp::create(b, loc, vi.getCond(), thenBlk, ValueRange{}, elseBlk, ValueRange{});
+    auto branch = cf::CondBranchOp::create(b, loc, vi.getCond(), thenBlk, ValueRange{}, elseBlk, ValueRange{});
+    auto site = vi->getAttrOfType<DictionaryAttr>(bpfmlir::decisions::kOrigin);
+    if (site)
+      branch->setAttr(bpfmlir::decisions::kBranch,
+                      b.getDictionaryAttr({b.getNamedAttr("site", site)}));
     b.setInsertionPointToEnd(thenBlk);
-    VerdictOp::create(b, loc, vi.getThenActionAttr());
+    auto thenVerdict = VerdictOp::create(b, loc, vi.getThenActionAttr());
+    if (site)
+      thenVerdict->setAttr(bpfmlir::decisions::kFragment,
+                           bpfmlir::decisions::fragment(b, site, "then"));
     b.setInsertionPointToEnd(elseBlk);
-    VerdictOp::create(b, loc, vi.getElseActionAttr());
+    auto elseVerdict = VerdictOp::create(b, loc, vi.getElseActionAttr());
+    if (site)
+      elseVerdict->setAttr(bpfmlir::decisions::kFragment,
+                           bpfmlir::decisions::fragment(b, site, "else"));
     vi->erase();
   }
 
@@ -653,6 +683,7 @@ private:
       cur = thenBlk;
     }
     auto tr = TailCallTryOp::create(b, loc, tc.getCtx(), tc.getMap(), tc.getIndex());
+    bpfmlir::decisions::copyIdentity(tc, tr, bpfmlir::decisions::kCall);
     cur->getOperations().splice(cur->end(), tc.getFallback().front().getOperations());
     tc->erase();
     return tr;
@@ -830,10 +861,16 @@ private:
     };
     // Evaluate the i32 runtime bound once as unsigned. Check i<bound before
     // every iteration, not a mask. Retain even for N=1 so bound zero skips body.
+    // A mask would change the count rather than clamp it: with N = 8, bound
+    // n & 7 runs once for n = 9, where min(n, N) runs eight times.
     Value bound = loop.getBound();
     SmallVector<Value> vals(loop.getInits().begin(), loop.getInits().end());
     if (loop.getUnroll() || n <= 1) {
       // Linear copies: cur -> c0 -> j0(values) -> c1 -> j1(values) -> cont.
+      // Each copy gets its own pkt.check_br and window, so no cycle passes
+      // through a window's in_range block. This is why packet.check and
+      // window_load are accepted only in unrolled loop bodies, and why the
+      // structured exit check can keep its MayExecute window paths.
       Block *prev = cur;
       for (int64_t k = 0; k < n; ++k) {
         auto *copy = new Block();
@@ -877,8 +914,28 @@ private:
     // a 0<n entry guard for runtime bounds (N>=2 already holds). Latch checks
     // i+1<n then i+1<N before returning to body, reducing speculative pushes
     // on the constant-bound path. break still exits; continue still reaches latch.
-    // Optional backedgeSpill stores IV at iteration entry in a dedicated volatile
+    // Optional backedgeSpill (on by default) stores IV at iteration entry in a dedicated volatile
     // stack slot, forming a nospec_result barrier without changing values.
+    // Kernel facts behind the spill (7.1.8, kernel/bpf/verifier.c): a loader
+    // without CAP_PERFMON makes the verifier push the untaken side of each
+    // known-direction branch as a speculative state, and push_stack fails
+    // with E2BIG once more than 8192 states are pending
+    // (BPF_COMPLEXITY_LIMIT_JMP_SEQ). Without the spill, the measured
+    // runtime-bound loops with a break and a carried value (4 to 64
+    // iterations) were rejected on 7.1.8 with "The sequence of 8193 jumps is
+    // too complex." while clang C of the same meaning was accepted, and some
+    // constant-count loops with a continue or a callee loop hit the
+    // 1M-instruction limit. check_stack_write_fixed_off marks a
+    // store into a slot holding INVALID or SPILL bytes with nospec_result,
+    // and do_check ends a speculative path at such an instruction. The
+    // stored value does not matter and the slot is never read. On 6.12 and
+    // 6.6 the same store only gets a nospec instruction after it and the
+    // path continues, so the spill does not help those loaders there.
+    // Rotation is off by default: in the header form the main path takes one
+    // more speculative push than clang's rotated latch, which decides the
+    // 8192 limit for some constant-count loops; alone it leaves the bound and
+    // break loop shapes rejected, and with the spill it raised processed
+    // instructions up to 1.424 times on 7.1.8 and 2.103 times on 6.12.
     auto *body = new Block();
     parent->getBlocks().insert(cont->getIterator(), body);
     Block *header = nullptr;
@@ -939,6 +996,8 @@ private:
       cf::BranchOp::create(b, loc, latch, next);
     // break exits; continue reaches latch, advances once and rechecks at
     // header, or at the rotated latch.
+    // With a continue, LLVM may duplicate the latch, so the ELF can hold two
+    // backward branches to one header; count loops by header, not back-edge.
     loops.push_back({cont, latch});
     LogicalResult r = expandFrom(body);
     loops.pop_back();
@@ -1077,6 +1136,11 @@ private:
   // integers and maps rebound by owner symbols. End/continue returns zero;
   // break/true stop writes values back and returns one. Runtime count is
   // unsigned min(n,N) through compare/select, not masking.
+  // The returns must stay the constants 0 and 1: the bpf_loop callback
+  // contract is 0 to continue and 1 to stop. An ELF whose break returned 0
+  // instead of 1, or whose write-back of carried values was dropped, still
+  // loaded on 7.1.8; only comparing the output values with the expected ones
+  // showed the difference.
   LogicalResult expandCallbackLoop(LoopOp loop, Block *&cont) {
     Location loc = loop.getLoc();
     // Owner may be program, func or an outer helper-loop callback.
@@ -1141,6 +1205,7 @@ private:
     auto cb = LoopCallbackOp::create(b, loc, b.getStringAttr(name),
                                      b.getI64IntegerAttr(carried.size()), b.getI64IntegerAttr(ints.size()),
                                      b.getArrayAttr(mapSyms));
+    bpfmlir::decisions::copyIdentity(loop, cb, bpfmlir::decisions::kCallable);
     auto *entry = new Block();
     cb.getBody().push_back(entry);
     IRMapping m;
@@ -1191,6 +1256,7 @@ private:
     }
     auto call = BpfLoopOp::create(b, loc, TypeRange(carried), FlatSymbolRefAttr::get(cb.getSymNameAttr()),
                                   count, loop.getInits(), ints);
+    bpfmlir::decisions::copyIdentity(loop, call, bpfmlir::decisions::kCall);
     loop.replaceAllUsesWith(call.getResults());
     cont = loop->getBlock(); // No split: preceding operations are already expanded, so rescanning is harmless.
     loop.erase();
@@ -1485,6 +1551,9 @@ bool pathIsPacketNeutral(Block *in, Operation *load, DominanceInfo &dom) {
 // be dominated by one selected side. Flatten forwarding blocks and clone
 // small pure pre-join blocks when their i1 arguments evaluate per predecessor.
 // Run after W1/C1 so threading does not change window-load replacement.
+// It stays off by default although it preserves semantics: on a TCP options
+// walk it cut processed instructions by 37 to 46 percent on 7.1.8 and 6.12,
+// but on 6.6.157 it raised them (3.1 times at 28 iterations).
 namespace {
 std::optional<bool> constI1(Value v) {
   if (auto k = v.getDefiningOp<arith::ConstantOp>())
@@ -1717,6 +1786,10 @@ void threadI1Joins(Region &body) {
   eraseUnreachable(body);
 }
 
+// W1 (see pathIsPacketNeutral) is on by default. On the sched_cls workload it
+// cut processed instructions at root from 351 or 352 to 137 or 138 across the
+// three kernels (equivalent C: 118 or 119) without changing semantics,
+// acceptance or requirements.
 void nestedWindowLoads(Operation *prog) {
   DominanceInfo dom(prog);
   SmallVector<PktCheckBrOp> checks;

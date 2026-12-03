@@ -2,7 +2,9 @@
 // get/delete verifiers and ABI helper selection. Schema requires a 32-bit key,
 // max_entries zero and no_prealloc. Owners follow kernel helper BTF prototypes:
 // task_struct, inode, cgroup and sock. sk_storage's sock_common family is
-// conservatively restricted to sock by this compiler.
+// conservatively restricted to sock by this compiler: a cgroup_sock context, a
+// network context's sk field, or another sock_common-derived struct such as
+// tcp_sock is not accepted as an owner. Kernels 6.12 and 6.6 are unverified.
 
 #ifndef BPF_MLIR_SUPPORT_LOCALSTORAGE_H
 #define BPF_MLIR_SUPPORT_LOCALSTORAGE_H

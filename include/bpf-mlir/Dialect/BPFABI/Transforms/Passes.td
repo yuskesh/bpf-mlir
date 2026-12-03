@@ -18,6 +18,18 @@ def BPFABIVerify : Pass<"bpfabi-verify", "mlir::ModuleOp"> {
   ];
 }
 
+def BPFABIVerifyEffects : Pass<"bpfabi-verify-effects", "mlir::ModuleOp"> {
+  let summary = "Experimental: Refuse stage-3 behaviour outside captured per-program effects";
+  let options = [Option<"schemaPath", "schema", "std::string", /*default=*/"\"\"",
+                        "independent schema for program attachment bindings">];
+}
+
+def BPFABIVerifyDecisions : Pass<"bpfabi-verify-decisions", "mlir::ModuleOp"> {
+  let summary = "Experimental: Re-derive decision dependencies at stage 3 and compare each alternative";
+  let options = [Option<"schemaPath", "schema", "std::string", /*default=*/"\"\"",
+                        "independent entry and tail-slot binding schema">];
+}
+
 def BPFABIRequirements : Pass<"bpfabi-requirements", "mlir::ModuleOp"> {
   let summary = "Stage 3 exit: collect kernel capability requirements per program";
   let description = [{

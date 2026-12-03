@@ -1,6 +1,13 @@
 // Emit bpfel/-mcpu=v1 ELF with stable symbols, .maps, program sections, license,
 // relocations and .BTF. BTF comes from schema-derived DWARF through LLVM's BPF
 // backend; dropping debug information would drop BTF. Do not hand-encode it.
+// The v1 CPU has no signed division instruction. LLVM expands a signed division
+// by a constant: i32 and narrower through a multiply by a magic constant, i64
+// only for +-2^k as a shift. Arithmetic legality therefore rejects other
+// divisors before emission. Every DIFile is replaced by one with an empty
+// source (LLVM 23 keeps the source as a field of the file): without that the
+// BPF backend reads line text from files in the current directory and the ELF
+// changes with the working directory.
 #ifndef BPF_MLIR_TARGET_EBPF_OBJECTEMITTER_H
 #define BPF_MLIR_TARGET_EBPF_OBJECTEMITTER_H
 
@@ -45,6 +52,8 @@ llvm::Error validateObjectLayout(llvm::StringRef bytes);
 // .ebpf_requirements for binding generation and load-time checks.
 // llvmIROut optionally writes debug-enabled LLVM IR before codegen/CO-RE passes.
 // presentCostOut optionally writes cost TSV without changing the ELF.
+// backendIROut optionally writes the actual pre-codegen LLVM IR, after CO-RE.
+// ranCorePipeline records whether the CO-RE preprocessing pipeline ran.
 // Regions above presentOutlineThreshold move into internal functions; the
 // default is kPresentOutlineThreshold in PresentOutline.h.
 // testSkipCoreRelocationPass (testing only) skips the BPF
@@ -58,7 +67,9 @@ mlir::LogicalResult emitObject(mlir::ModuleOp module, const Schema &schema,
                                llvm::raw_ostream *llvmIROut = nullptr,
                                llvm::raw_ostream *presentCostOut = nullptr,
                                uint64_t presentOutlineThreshold = 23552,
-                               bool testSkipCoreRelocationPass = false);
+                               bool testSkipCoreRelocationPass = false,
+                               llvm::raw_ostream *backendIROut = nullptr,
+                               bool *ranCorePipeline = nullptr);
 
 } // namespace ebpf
 

@@ -15,6 +15,10 @@
 //
 // These are compiler facts, not guarantees that the kernel can prove the same
 // facts from generated instructions. Keep them separate from TargetProfile.
+// Do not base lowering, optimization or acceptance decisions on them: no
+// kernel run backs them, and removing a check on their strength could remove
+// what the verifier needs to prove safety. The output format is specified in
+// docs/semantic_facts.md; change that document and the lit tests together.
 //===----------------------------------------------------------------------===//
 #include "bpf-mlir/Dialect/EBPF/Transforms/Passes.h"
 #include "bpf-mlir/Dialect/EBPF/Transforms/PacketNeutral.h"

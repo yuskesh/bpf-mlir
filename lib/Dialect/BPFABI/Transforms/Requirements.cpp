@@ -143,6 +143,12 @@ struct BPFABIRequirementsPass
             targetBad = true;
           }
         });
+      // d_path is permitted per attach target: the verifier rejects it from a hook that is not on
+      // the kernel's d_path allowlist (measured on 7.1.8, 6.12.111 and 6.6.157 for a
+      // vfs_getattr_nosec fentry), while the generic tracing-helper probe loads against one fixed
+      // fentry target and cannot answer for another. So the row names the exact hook and
+      // argument, and a d_path reached only through a subprogram would hide that row and is
+      // rejected above.
       fn.walk([&](HelperCallOp call) {
         auto target = call->getAttrOfType<StringAttr>("bpfabi.helper_target");
         if (!target && call.getCallee() != "d_path")
@@ -167,6 +173,11 @@ struct BPFABIRequirementsPass
       }
       if (needsNonnull) {
         // Require semantic interpretation of generic mem argument tags, not just BTF kind acceptance.
+        // Why a semantic row: a 6.6.157 verifier accepts the DECL_TAG kind but does not read
+        // arg:nonnull, so a global callee that reads the pointer without a check is rejected
+        // there ("mem_or_null"), while 7.1.8 and 6.12.111 read the tag. The BTF feature row
+        // cannot tell these apart; the loader decides with a paired probe load (XDP programs
+        // only; other program types are Unknown and stop the load).
         req.push_back(b.getNamedAttr("arg_tags", b.getStrArrayAttr({"arg:nonnull mem"})));
         tally.add(CheckVerdict::Conditional);
       }
@@ -193,6 +204,11 @@ struct BPFABIRequirementsPass
           tally.add(CheckVerdict::Conditional); // Target verifier support for this access.
       }
       // the private ctx read is part of tpbuf, not an implicit ctxaccess row.
+      // The buffer pointer comes from args[0] of a raw_tp_writable context. On 7.1.8 the verifier
+      // types an 8-byte read of args[0] as a tracepoint buffer and records the largest access
+      // end, and attach fails with EINVAL when that end exceeds the target's writable size
+      // (kernel source reading). The row therefore carries the access type only; the loader
+      // checks the target's pointee and writable size.
       bool tpbuf = false;
       fn.walk([&](Operation *op) { tpbuf |= isa<TpBufferLoadOp, TpBufferStoreOp>(op); });
       if (tpbuf) {

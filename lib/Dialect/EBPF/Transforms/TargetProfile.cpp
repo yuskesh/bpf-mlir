@@ -13,6 +13,10 @@ using namespace mlir::ebpf;
 
 bool mlir::ebpf::isKnownFact(llvm::StringRef name) { return name == kFactMapWithTimer || name == kFactMapWithSpinLock; }
 
+// The profile is read strictly: an unknown fact name, an unknown value, a
+// program type outside the UAPI table or a malformed row stops loudly. A row
+// that is skipped instead would read as an absent fact (Unknown), and a
+// recorded rejection would silently stop being enforced.
 std::optional<TargetProfile> TargetProfile::load(llvm::StringRef path, std::string &why) {
   auto buf = llvm::MemoryBuffer::getFile(path);
   if (!buf) {
@@ -63,6 +67,10 @@ std::optional<TargetProfile> TargetProfile::load(llvm::StringRef path, std::stri
   return p;
 }
 
+// A program type the profile has no row for is Unknown, never read as
+// accepted or rejected: the shipped profiles' map-with-timer and
+// map-with-spin-lock facts list only the program types measured on that
+// target (xdp, kprobe, tracing).
 FactValue TargetProfile::fact(llvm::StringRef name, llvm::StringRef programType, std::string *evidence) const {
   auto it = facts.find((name + "\t" + programType).str());
   if (it == facts.end())
@@ -76,6 +84,9 @@ FactValue TargetProfile::fact(llvm::StringRef name, llvm::StringRef programType,
 // Adding kinds requires callback helper contracts, C oracle and target
 // measurements; Unknown/accepted profiles cannot enable unsupported kinds.
 // Tracing-kind support and its separate kernel evidence must not be conflated.
+// An accepted map-with-timer fact only records that loading a program that
+// uses a timer-bearing map, with no timer operation, was accepted; it is no
+// evidence that the timer helpers or the callback work in that program type.
 LegalityAnswer mlir::ebpf::timerLegality(llvm::StringRef programKind, const TargetProfile *profile) {
   LegalityAnswer a{bpfmlir::kindAllows(programKind, "timer") ? Legality::Native : Legality::CompilerUnsupported, FactValue::Unknown, ""};
   if (profile)
@@ -85,7 +96,9 @@ LegalityAnswer mlir::ebpf::timerLegality(llvm::StringRef programKind, const Targ
 
 // Spin compiler support likewise comes from OPS. Other kinds stay
 // unsupported until C oracle and corresponding target measurements exist;
-// target profiles do not expand compiler capabilities.
+// target profiles do not expand compiler capabilities. An accepted
+// map-with-spin-lock fact likewise only covers a load that uses a
+// lock-bearing map without spin.region, not the lock and unlock helpers.
 LegalityAnswer mlir::ebpf::spinLegality(llvm::StringRef programKind, const TargetProfile *profile) {
   LegalityAnswer a{bpfmlir::kindAllows(programKind, "spin") ? Legality::Native : Legality::CompilerUnsupported, FactValue::Unknown, ""};
   if (profile)

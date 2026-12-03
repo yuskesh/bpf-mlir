@@ -14,6 +14,10 @@ Value mlir::ebpf::detail::scalarOutputSlot(OpBuilder &b, Block *entry,
       b, loc, LLVM::LLVMPointerType::get(b.getContext()), type, one, alignment);
 }
 
+// Called right before every helper call, not once: the entry-block slot is
+// reused each time the call runs (for example in a loop), and a helper that
+// fails without writing its output must not hand back the value of an
+// earlier successful call.
 void mlir::ebpf::detail::clearScalarOutput(OpBuilder &b, Location loc,
                                            Value slot, Type type,
                                            unsigned alignment) {
@@ -21,6 +25,10 @@ void mlir::ebpf::detail::clearScalarOutput(OpBuilder &b, Location loc,
                         alignment);
 }
 
+// loadType is the full width the helper writes; narrowing happens only after
+// the load, so a narrower load cannot drop the high bits of an i64 output.
+// The value is 0 whenever the status is nonzero (an error may leave the
+// output untouched); the status itself is returned unchanged by the caller.
 Value mlir::ebpf::detail::scalarOutputValue(OpBuilder &b, Location loc,
                                             Value slot, IntegerType loadType,
                                             IntegerType resultType,

@@ -3,6 +3,10 @@
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringRef.h"
 namespace bpfmlir {
+// A path has at most three dot-separated segments, each a C identifier. This
+// checks the spelling only: every intermediate prefix must also be declared as
+// an embedded value struct in the requirements, which is checked where those
+// rows are parsed.
 inline bool validKernelFieldPath(llvm::StringRef path) {
   if (path.empty()) return false;
   // Preserve the legacy single-member spelling contract.

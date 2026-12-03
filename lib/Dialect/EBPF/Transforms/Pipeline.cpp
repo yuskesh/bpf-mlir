@@ -14,9 +14,14 @@
 
 using namespace mlir;
 
-void mlir::ebpf::buildEBPFToLLVMPipeline(OpPassManager &pm, const TuneOptions &tune, llvm::StringRef targetProfile) {
+void mlir::ebpf::buildEBPFToLLVMPipeline(OpPassManager &pm, const TuneOptions &tune, llvm::StringRef targetProfile, llvm::StringRef schemaPath) {
   EBPFVerifyTargetLegalityOptions tl;
   tl.profilePath = targetProfile.str();
+  // Legality runs first: kind and op combinations the compiler does not
+  // support (for example timer ops in a kind the program-kind table does not
+  // allow) stop here with a named error, and with a target profile a kernel
+  // fact recorded as rejected stops the compile too. The compiler never
+  // compares kernel versions; facts missing from the profile are unknown.
   pm.addPass(createEBPFVerifyTargetLegality(tl));
   EBPFExpandRegionsOptions er;
   er.sinkWindowLoads = tune.sinkWindowLoads;
@@ -27,6 +32,8 @@ void mlir::ebpf::buildEBPFToLLVMPipeline(OpPassManager &pm, const TuneOptions &t
   er.backedgeSpill = tune.backedgeSpill;   // Iteration spill barrier.
   er.backedgeRotate = tune.backedgeRotate; // Back-edge rotation.
   pm.addPass(createEBPFExpandRegions(er));
+  // Lookup reuse needs the explicit NULL branches that expansion creates, and
+  // runs before the structured exit check so the rewritten CFG is verified.
   if (tune.reuseDominatedLookup)
     pm.addPass(createEBPFReuseDominatedLookup());
   pm.addPass(createEBPFVerifyStructured());
@@ -40,6 +47,12 @@ void mlir::ebpf::buildEBPFToLLVMPipeline(OpPassManager &pm, const TuneOptions &t
   cv.alignedPacketLoad = tune.alignedPacketLoad;
   pm.addPass(createConvertEBPFToBPFABI(cv));
   pm.addPass(bpfabi::createBPFABIVerify());
+  bpfabi::BPFABIVerifyEffectsOptions effects;
+  effects.schemaPath = schemaPath.str();
+  pm.addPass(bpfabi::createBPFABIVerifyEffects(effects));
+  bpfabi::BPFABIVerifyDecisionsOptions decisions;
+  decisions.schemaPath = schemaPath.str();
+  pm.addPass(bpfabi::createBPFABIVerifyDecisions(decisions));
   pm.addPass(bpfabi::createBPFABIRequirements());
   pm.addPass(bpfabi::createConvertBPFABIToLLVM());
 }

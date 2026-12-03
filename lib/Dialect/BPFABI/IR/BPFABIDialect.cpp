@@ -86,6 +86,11 @@ LogicalResult CtxArgOp::verify() {
 }
 
 // Reject forged ABI-stage buffer shapes, including another program's entry context.
+// The context slot's offset, width and allowed read width are looked up in both the UAPI
+// context-field table and the context-access table, never written as constants here; a missing
+// or inconsistent row is a shape mismatch. Only the raw_tp_writable entry context, byte offset
+// 0 and a 4-byte integer are accepted (the subset measured so far, on 7.1.8 only); other offsets
+// or widths stay refused.
 template <typename Op> static LogicalResult verifyTpBufferABI(Op op) {
   auto ptr = dyn_cast<LLVM::LLVMPointerType>(op.getCtx().getType());
   auto fn = op->template getParentOfType<LLVM::LLVMFuncOp>();

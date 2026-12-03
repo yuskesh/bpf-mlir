@@ -577,10 +577,15 @@ struct BoundsSet {
 //===----------------------------------------------------------------------===//
 class Schema {
 public:
+  // Nothing is accepted silently: a duplicate key in one JSON object is
+  // refused by a scan before parsing (llvm::json would keep the later value),
+  // and a wrong type for an optional key is an error rather than an empty
+  // default.
   static llvm::Expected<Schema> parseJSON(llvm::StringRef json);
 
   // Canonical bytes are deterministic for a Schema, including opaque
-  // extensions that core does not interpret.
+  // extensions that core does not interpret. A new type or key must be written
+  // back here too, or the canonical form drops it and stops being idempotent.
   std::string serializeJSON() const;
 
   const CoverageDecl &coverage() const { return coverage_; }

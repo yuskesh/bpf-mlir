@@ -75,7 +75,9 @@ struct Analysis {
 Exit analyzeRegion(Region &region, Analysis &a, bool before);
 
 // Reject non-consuming uses after submit/discard too, including stores,
-// task.comm and user.read_str. Consumption counts alone miss use-after-consume.
+// task.comm and user.read_str. Consumption counts alone miss use-after-consume:
+// before this check, ebpf-compile wrote an ELF for a task.comm or a store_field
+// placed after the submit.
 bool usesValue(Operation *op, Value v) {
   bool used = false;
   op->walk([&](Operation *o) {
@@ -235,6 +237,9 @@ Exit analyzeRegion(Region &region, Analysis &a, bool before) {
 // EBPFDialect.cpp capturable()), so it is neither used nor released inside.
 // If the capture rule grows, re-check this. A reservation still may not
 // cross it; ebpf.loop and ebpf.iter.scx_dsq stay rejected for every resource.
+// The reservation rule for the RCU section is a compiler limit: the kernel
+// does not forbid a reservation that lives across bpf_rcu_read_lock /
+// bpf_rcu_read_unlock.
 bool crossedByLive(Operation *l, bool reservation) {
   return isa<LoopOp, IterScxDsqOp>(l) || (reservation && isa<IterNumOp, RcuRegionOp>(l));
 }
@@ -517,7 +522,10 @@ struct EBPFVerifyOwnershipPass
         analyzeLinear(ifres, v, home, &home->front(), consumesReservation(v), reservationWords());
       });
       // Dynptr reservations require consumption even on failure. Start after
-      // the definition; there is no null-check region.
+      // the definition; there is no null-check region. In the 7.1.8 source the
+      // verifier treats the dynptr as acquired whether bpf_ringbuf_reserve_dynptr
+      // succeeds or not (submit_dynptr / discard_dynptr release it), so every
+      // path needs one of them; on a failed reservation they do nothing.
       prog->walk([&](RingbufReserveDynptrOp rd) {
         Value v = rd.getDynptr();
         analyzeLinear(rd, v, rd->getBlock(), rd->getNextNode(), consumesReservation(v), reservationWords());

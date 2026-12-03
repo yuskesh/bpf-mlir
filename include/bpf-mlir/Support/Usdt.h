@@ -4,6 +4,10 @@
 // 12 argument specs of 16 bytes: kind u8@0 (0 absent, 1 const, 2 reg, 3 deref),
 // register u8@1 (UAPI usdtreg), six zero bytes, off i64@8 (constant or deref
 // offset). The u32 key is the point index, also used as the uprobe cookie.
+// This layout is a bpf-mlir contract, not libbpf's internal USDT spec layout,
+// which is not stable: a loader must fill this one. A slot that was never
+// written reads as zero (kind 0, so the argument read reports -EINVAL), and a
+// cookie outside the map gives a NULL lookup (-ENOENT).
 #ifndef BPF_MLIR_SUPPORT_USDT_H
 #define BPF_MLIR_SUPPORT_USDT_H
 

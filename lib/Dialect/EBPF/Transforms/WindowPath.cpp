@@ -71,6 +71,8 @@ bool WindowPath::contains(Operation *op) const {
     return false;
   if (b != useBlock || useOps == UseBlockOps::All)
     return true;
+  // On a cycle, operations after the use run before its next execution, so
+  // they count as on the path too.
   return op != use && (useBlockOnCycle || op->isBeforeInBlock(use));
 }
 

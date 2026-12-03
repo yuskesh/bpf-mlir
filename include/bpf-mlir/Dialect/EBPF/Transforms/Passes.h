@@ -44,7 +44,8 @@ struct TuneOptions {
 };
 // Empty targetProfile checks compiler legality only and defers target
 // decisions to loading; otherwise use the explicit verifier-policy profile.
-void buildEBPFToLLVMPipeline(OpPassManager &pm, const TuneOptions &tune = {}, llvm::StringRef targetProfile = "");
+void buildEBPFToLLVMPipeline(OpPassManager &pm, const TuneOptions &tune = {}, llvm::StringRef targetProfile = "",
+                              llvm::StringRef schemaPath = "");
 void registerEBPFPipelines();
 
 } // namespace ebpf

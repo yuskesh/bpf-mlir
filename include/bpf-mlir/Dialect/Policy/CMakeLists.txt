@@ -1,0 +1,8 @@
+set(LLVM_TARGET_DEFINITIONS PolicyOps.td)
+mlir_tablegen(PolicyOps.h.inc -gen-op-decls)
+mlir_tablegen(PolicyOps.cpp.inc -gen-op-defs)
+mlir_tablegen(PolicyDialect.h.inc -gen-dialect-decls -dialect=policy)
+mlir_tablegen(PolicyDialect.cpp.inc -gen-dialect-defs -dialect=policy)
+mlir_tablegen(PolicyTypes.h.inc -gen-typedef-decls -typedefs-dialect=policy)
+mlir_tablegen(PolicyTypes.cpp.inc -gen-typedef-defs -typedefs-dialect=policy)
+add_public_tablegen_target(MLIRPolicyOpsIncGen)

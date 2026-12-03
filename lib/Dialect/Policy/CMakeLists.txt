@@ -1,0 +1,3 @@
+add_library(MLIRPolicyDialect STATIC PolicyDialect.cpp)
+add_dependencies(MLIRPolicyDialect MLIRPolicyOpsIncGen)
+target_link_libraries(MLIRPolicyDialect PUBLIC MLIRIR MLIRParser MLIRArithDialect MLIRPass)

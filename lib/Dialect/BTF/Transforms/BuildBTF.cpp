@@ -91,6 +91,10 @@ struct Builder {
   }
   // __uint(name,N) is int (*name)[N]. Preserve N=0, including perf_event_array
   // max_entries, matching clang C flexible/zero-length array encoding.
+  // The array is N four-byte ints, so N above 1073741823 exceeds U32_MAX bytes:
+  // kernels 7.1.8, 6.12.111 and 6.6.157 reject such BTF ("Array size overflows
+  // U32_MAX"), and libbpf then drops the whole BTF silently. clang's __uint()
+  // emits the same array, so the btf verifier refuses it at compile time.
   MemberAttr uintMember(llvm::StringRef name, uint64_t value, uint64_t offsetBits) {
     return MemberAttr::get(ctx, name, offsetBits, 64,
                            PtrAttr::get(ctx, ArrayOfAttr::get(ctx, cInt(), value)));
@@ -564,7 +568,9 @@ struct EBPFBuildBTFPass : public mlir::btf::impl::EBPFBuildBTFBase<EBPFBuildBTFP
           *section);
       v->setAttr("btf.trace_format", format);
     }
-    // Record witnesses: const struct X *__ebpf_record_X.
+    // Record witnesses: const struct X *__ebpf_record_X. Their only job is to put
+    // each record type into BTF; the Go layout check compares BTF structs with
+    // Go types, so a record that no witness names is not checked at all.
     for (const ::ebpf::Record &r : schema->records())
       if (!r.synthesized) // Synthesized USDT spec records have no schema witnesses; map values carry their types.
       VarOp::create(ob, loc, "__ebpf_record_" + r.symbol,
@@ -755,6 +761,10 @@ struct EBPFBuildBTFPass : public mlir::btf::impl::EBPFBuildBTFBase<EBPFBuildBTFP
         FuncOp::create(ob, loc, fn.getSymName(), ob.getArrayAttr(ps), u(decl->ret.bits));
         continue;
       }
+      // The context is a PTR to type id 0, as C writes void *. An earlier form
+      // (a PTR to a zero-bit INT named void) was accepted by the 7.1.8 kernel
+      // but did not mean void *, which is why the btf rules now forbid a
+      // zero-bit INT.
       auto voidPtr = PtrAttr::get(ctx, VoidAttr::get(ctx));
       SmallVector<Attribute> progParams;
       if (fn.getFunctionType().getNumParams() == 1)

@@ -2,6 +2,7 @@ add_llvm_executable(ebpf-compile ebpf-compile.cpp)
 llvm_update_compile_flags(ebpf-compile)
 target_link_libraries(ebpf-compile PRIVATE
   MLIREBPFDialect
+  MLIRPolicyDialect
   MLIREBPFTransforms
   MLIRBTFTransforms
   BpfMLIREBPFObject

@@ -22,6 +22,11 @@ bool gepAt(LLVM::GEPOp op, Value base, int64_t offset) {
 }
 } // namespace
 
+// Freeze every tp.buffer op of the module before any is lowered: the expected shape (function, block,
+// entry context, attributes, source order) is copied here, and a store keeps its origin op plus the
+// operand index, never a long-lived operand pointer, because replacing results rewrites operands.
+// Ops outside the raw_tp_writable entry context (subprograms, foreign or loop-carried contexts)
+// are refused here, before anything is generated.
 LogicalResult collectTpBufferExpected(ModuleOp module, llvm::SmallVectorImpl<TpBufferExpected> &out) {
   out.clear();
   llvm::DenseMap<Block *, unsigned> ordinals;
@@ -50,6 +55,13 @@ LogicalResult collectTpBufferExpected(ModuleOp module, llvm::SmallVectorImpl<TpB
   return failure(result.wasInterrupted());
 }
 
+// Five ops per access: address of the context slot, a volatile read of that slot (the
+// private buffer pointer), integer-to-pointer, address of the buffer byte, and a volatile
+// load or store of the declared width. Both accesses must stay volatile: in the pinned MLIR 23
+// sources common subexpression elimination removes equivalent read-only ops and dead-code
+// elimination removes unused reads, and a volatile LLVM access carries an extra read+write
+// effect on the default resource that keeps it in place. Volatile here means each access happens once with its
+// declared width and order; it is not a memory barrier or thread synchronization.
 LogicalResult expandTpBuffer(const TpBufferExpected &e, TpBufferGenerated &g) {
   OpBuilder b(e.origin);
   auto loc = e.origin->getLoc();
@@ -71,6 +83,12 @@ LogicalResult expandTpBuffer(const TpBufferExpected &e, TpBufferGenerated &g) {
   return success(); // origin remains live until all RAUW and exit checks finish.
 }
 
+// Strict exit check, run twice (before the original op is erased and after). It compares the
+// generated ops with the frozen expectation, not with what the lowering counted: the five handles
+// must be live, unique, in the original function and block, in chain order, with volatile
+// accesses of the declared width and alignment. Each intermediate value may have exactly one
+// user, the next op of the chain, so the private buffer pointer cannot escape (no pointer-to-
+// integer cast, call or other store) and no extra access to the buffer appears.
 LogicalResult checkTpBufferLowering(ModuleOp module, const TpBufferExpected &e, const TpBufferGenerated &g,
                                    TpBufferCheckPhase phase) {
   llvm::DenseSet<Operation *> live;
@@ -134,6 +152,12 @@ LogicalResult checkTpBufferLowering(ModuleOp module, const TpBufferExpected &e, 
   return success();
 }
 
+// Erase the original ops only after every group passes the before-erase check. A store's input
+// is read again from the original op after all results were replaced (a definition lowered later
+// in source order may have been replaced since the freeze), saved, and compared again after the
+// erase together with the module-wide count of remaining bpfabi ops. On any failure the pass
+// fails and nothing proceeds to emission; there is no cleanup that would hide a half-lowered
+// module.
 LogicalResult finalizeTpBufferLowering(ModuleOp module, llvm::MutableArrayRef<TpBufferExpected> expected,
                                       llvm::ArrayRef<TpBufferGenerated> generated) {
   auto coverageFailure = [&]() -> LogicalResult { return module.emitError("tp.buffer: lowering coverage mismatch"); };

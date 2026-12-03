@@ -208,6 +208,10 @@ struct EBPFVerifyKPtrPass : public mlir::ebpf::impl::EBPFVerifyKPtrBase<EBPFVeri
         return;
       }
       // kfield.ptr requires S's member to point to @kernel::T and returns kptr_or_null<T>.
+      // The result is always nullable because which pointer members the
+      // verifier treats as non-NULL is a kernel-side list the compiler does
+      // not know; a plain member's NULL is read through PROBE_MEM as a silent
+      // 0, so the forced check is what keeps that read from happening.
       if (auto kf = dyn_cast<KFieldPtrOp>(op)) {
         btf::StructOp st = checkKPtr(op, KPtrType::get(op->getContext(), kf.getBaseStructName()));
         if (!st)
@@ -362,12 +366,23 @@ struct EBPFVerifyKPtrPass : public mlir::ebpf::impl::EBPFVerifyKPtrBase<EBPFVeri
       if (!st)
         return;
       btf::MemberAttr member = pathMember(op, st, ld.getField());
+      // A field missing from the declaration stops here. A field missing from
+      // the target kernel is a load-time question, and load success does not
+      // answer it: cilium/ebpf relocates an absent field to a poisoned
+      // instruction without returning an error.
       if (!member) {
         bad = true;
         ld.emitOpError() << "btf.struct @kernel::@" << st.getSymName() << " has no field \""
                          << ld.getField() << "\" (schema core.kernel_types)";
         return;
       }
+      // This only matches the read against the schema's local declaration;
+      // the declaration against the target kernel is the load-time kfield
+      // check. That check is the only guard for width and sign: on 7.1.8,
+      // 6.12.111 and 6.6.157 (root and CAP_BPF + CAP_PERFMON) a declaration
+      // narrower than the kernel field passes the verifier and reads the low
+      // bits, and cilium/ebpf's CO-RE relocation compares neither integer
+      // width nor sign (a wider declaration is rejected by the verifier).
       auto it = dyn_cast<btf::IntAttr>(member.getType());
       auto en = dyn_cast<btf::EnumAttr>(member.getType()); // an enum field reads as iN of its width.
       unsigned w = cast<IntegerType>(ld.getResult().getType()).getWidth();

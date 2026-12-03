@@ -12,6 +12,7 @@
 // source: tools/lib/bpf/bpf_tracing.h sha256=84f497bcc97544189255ded585b11f82442fc4f518cf56f6adc4b9d1575756d7
 // source: arch/x86/include/uapi/asm/ptrace.h sha256=b6dffdec33919725e67f00014a7e4256effaedaebac37c45d5d60d783cb96d51
 // source: tools/lib/bpf/usdt.c sha256=92134c8cea6fd58893f18186b41deecefd230f7cd96c0c51e9570131aadde78a
+// source: kfunc: fs/bpf_fs_kfuncs.c sha256=b523e72fe8a7bfe118e599347e4cf8c9b82cb1038f8091274e191314e6736075
 // source: kfunc: kernel/bpf/arena.c sha256=964d9c66ba654d5bd88cdde12eef4417d6332e0a9d51d519f35d34bad8811e35
 // source: kfunc: kernel/bpf/btf.c sha256=7417e9b219fab34891b5ac8ccf1eeb4c6acdcdc71b5bfdd929c1b8401af3fd52
 // source: kfunc: kernel/bpf/cpumask.c sha256=ae37e807784f9f4fc234300283dc8c21e2c250cd7856316fe27148916cf16122
@@ -413,6 +414,7 @@ BPFABI_MAP_FLAG("zero_seed", 64)
 BPFABI_MAP_FLAG("mmapable", 1024)
 BPFABI_MAP_FLAG("segv_on_fault", 131072)
 BPFABI_MAP_FLAG("no_user_conv", 262144)
+BPFABI_MAP_FLAG("clone", 512)
 #undef BPFABI_MAP_FLAG
 #endif
 
@@ -1028,6 +1030,7 @@ BPFABI_KFUNC("bpf_session_is_return", "-", "bool", "ctx:*void", "kprobe,tracing"
 BPFABI_KFUNC("bpf_session_cookie", "-", "*u64", "ctx:*void", "kprobe,tracing")
 BPFABI_KFUNC("bpf_cast_to_kern_ctx", "fastcall", "*void", "obj:*void", "cgroup_device,cgroup_skb,cgroup_sock,cgroup_sock_addr,cgroup_sockopt,cgroup_sysctl,kprobe,lsm,lwt_in,lwt_out,lwt_seg6local,lwt_xmit,netfilter,perf_event,raw_tracepoint,sched_act,sched_cls,sk_skb,sock_ops,socket_filter,struct_ops,syscall,tracepoint,tracing,xdp")
 BPFABI_KFUNC("bpf_sock_addr_set_sun_path", "-", "i32", "sa_kern:*bpf_sock_addr_kern,sun_path:*u8,sun_path__sz:u32", "cgroup_sock_addr,cgroup_skb,cgroup_sock,cgroup_device,cgroup_sockopt,cgroup_sysctl,sock_ops")
+BPFABI_KFUNC("bpf_path_d_path", "-", "i32", "path:*path,buf:*u8,buf__sz:u64", "lsm")
 BPFABI_KFUNC("scx_bpf_select_cpu_dfl", "implicit_args,rcu", "i32", "p:*task_struct,prev_cpu:i32,wake_flags:u64,is_idle:*bool", "struct_ops,syscall")
 BPFABI_KFUNC("scx_bpf_dsq_insert", "implicit_args,rcu", "void", "p:*task_struct,dsq_id:u64,slice:u64,enq_flags:u64", "struct_ops")
 BPFABI_KFUNC("scx_bpf_dsq_insert_vtime", "rcu", "void", "p:*task_struct,dsq_id:u64,slice:u64,vtime:u64,enq_flags:u64", "struct_ops")

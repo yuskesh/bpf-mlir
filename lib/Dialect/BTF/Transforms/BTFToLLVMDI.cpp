@@ -523,7 +523,12 @@ struct ConvertBTFToLLVMDIPass
       // unlocated to preserve their debug information.
       Location fnLoc = fn->getLoc();
       // Explicit frontend locations become line_info through per-file
-      // DILexicalBlockFile scopes with empty directory names.
+      // DILexicalBlockFile scopes with empty directory names. A loc in the
+      // compile input's own file is still dropped, so hand-written inputs keep
+      // their previous output. The empty directory (and the empty source that
+      // ObjectEmitter sets) keeps the ELF independent of the build directory:
+      // without that empty source, the BPF backend reads line text from a
+      // same-named file in the working directory and the ELF changes.
       LLVM::DISubprogramAttr spAttr;
       if (auto fl = dyn_cast<FusedLoc>(fnLoc))
         spAttr = dyn_cast_or_null<LLVM::DISubprogramAttr>(fl.getMetadata());
@@ -577,7 +582,9 @@ struct ConvertBTFToLLVMDIPass
       return signalPassFailure();
 
     // Record emitted BTF features (kinds/global linkage) for ObjectEmitter's
-    // format-5 btf requirements. BPF emits INT array indices and all named/local
+    // format-5 btf requirements. The loader probes the target kernel with raw
+    // BTF for each listed feature, and an Unknown answer stops the load: the
+    // loader's own BTF sanitising is not accepted as evidence. BPF emits INT array indices and all named/local
     // structs referenced by record witnesses or CO-RE reads.
     {
       std::set<std::string> feats;

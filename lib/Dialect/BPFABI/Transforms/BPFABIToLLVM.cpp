@@ -156,6 +156,11 @@ void expandCtxArg(CtxArgOp op) {
 }
 
 // Read eight bytes at the pt_regs offset guarded by pre-load ctxfield matching.
+// This is a plain fixed-offset read, not a CO-RE relocation: the loader's CO-RE turns a missing
+// field into a poison value without an error. The offset comes from the x86_64 table, and the
+// ctxfield row makes the loader compare it with the target's pt_regs BTF before load (a mismatch
+// or an unknown answer stops the load). The result is the raw register bits; their type is
+// checked by a separate requirement.
 void expandKprobeArg(KprobeArgOp op) {
   OpBuilder b(op);
   Location loc = op.getLoc();

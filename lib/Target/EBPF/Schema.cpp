@@ -3,6 +3,14 @@
 // Unknown keys, omissions, versions, duplicates, overlaps, non-power-of-two
 // constraints and unresolved references are errors. Only extensions are opaque
 // and preserved without core interpretation.
+//
+// The rule behind all of these is that nothing passes silently: a wrong type
+// on an optional key, a key given twice in one object, a width beyond uint32
+// and an undeclared record_ref in a map's key or value are errors too.
+// docs/schema_format.md is the canon of the format. The table of allowed keys
+// per object (SchemaKeys.inc) and that document change in the same commit,
+// and a test compares the two. A new key or type also needs the canonical
+// writer (serializeJSON) to write it back.
 //===----------------------------------------------------------------------===//
 #include "bpf-mlir/Target/EBPF/Schema.h"
 #include "bpf-mlir/Dialect/BPFABI/KernelABI.h"
@@ -239,6 +247,9 @@ Expected<Type> parseType(const json::Value &v, StringRef where) {
     return t;
   }
   // Map-value lock field. Record/map validation restricts it to direct record members.
+  // A kprobe-family program that uses a map whose value holds a spin_lock is
+  // rejected by the verifier on 7.1.8, 6.12 and 6.6, even when it never takes
+  // the lock; TRACING programs (fentry and the like) are not affected.
   if (*kind == "spin_lock") {
     if (Error e = requireOnlyKeys(*o, kKeysTypeSpinLock, where))
       return std::move(e);
@@ -253,6 +264,9 @@ Expected<Type> parseType(const json::Value &v, StringRef where) {
     return t;
   }
   // Map-value timer field; record/map placement restrictions match locks.
+  // A userspace update of a map value that holds a timer stops that timer if
+  // it is running (on 7.1.8, 6.12 and 6.6). So generated bindings give the
+  // field an opaque padding member that user code cannot write.
   if (*kind == "timer") {
     if (Error e = requireOnlyKeys(*o, kKeysTypeTimer, where))
       return std::move(e);
@@ -1589,6 +1603,10 @@ Expected<Schema> Schema::parseJSON(StringRef jsonText) {
     // IPv4 lpm_trie keys are eight-byte records: prefixlen:u32 at zero, addr:u8[4]
     // at four. Require BPF_F_NO_PREALLOC; kernel rejects its absence and
     // non-STRUCT key BTF. Values are integers.
+    // addr stays in network byte order, as it is in the packet. A program that
+    // builds the key from packet bytes should guard the read with packet.check:
+    // packet.load reads 0 past the end of the packet, and the lookup would go on
+    // with a key built from those zeros.
     if (m.kind == MapKind::LpmTrie) {
       const auto *rr = std::get_if<RecordRefType>(&m.key->v);
       const Record *kr = nullptr;
@@ -1614,6 +1632,10 @@ Expected<Schema> Schema::parseJSON(StringRef jsonText) {
     }
     // prog_array has u32 slot/FD types and flags zero. Unique slots must be below
     // max_entries; emission matches program presence/kind in this ELF.
+    // The loader sets only the declared slots, after every program is loaded,
+    // and keeps a reference to the map while the programs are attached: when
+    // the last user reference to a prog_array is dropped, the kernel clears its
+    // entries.
     // Only prog_array may declare slots.
     if (const json::Value *sv = o->get("slots")) {
       if (m.kind != MapKind::ProgArray)
@@ -1673,8 +1695,9 @@ Expected<Schema> Schema::parseJSON(StringRef jsonText) {
         return err(where + ": a " + kn + " map takes no flags");
     }
     // Local storage uses a four-byte owner-FD key (kernel ignores its sign) and
-    // typed integer/record values. Require BPF_F_NO_PREALLOC; compiler does
-    // not expose BPF_F_CLONE. These maps do not carry payload records.
+    // typed integer/record values. Require BPF_F_NO_PREALLOC. sk_storage may
+    // also carry BPF_F_CLONE (copy the value into a socket cloned from the
+    // owner); the other kinds refuse it. These maps do not carry payload records.
     if (localStorage) {
       const auto *ki = std::get_if<IntType>(&m.key->v);
       if (!ki || ki->bits != 32)
@@ -1684,9 +1707,18 @@ Expected<Schema> Schema::parseJSON(StringRef jsonText) {
       std::optional<int64_t> noPrealloc = mlir::bpfabi::lookupMapFlag("no_prealloc");
       if (!noPrealloc)
         return err(where + ": BPF_F_NO_PREALLOC is not in the UAPI table");
-      if (m.flags != static_cast<uint64_t>(*noPrealloc))
-        return err(where + ": a " + *kind + " map needs flags " + std::to_string(*noPrealloc) +
-                   " (BPF_F_NO_PREALLOC) and no other flag — the kernel refuses it otherwise, got " + std::to_string(m.flags));
+      std::optional<int64_t> clone = mlir::bpfabi::lookupMapFlag("clone");
+      if (!clone)
+        return err(where + ": BPF_F_CLONE is not in the UAPI table");
+      uint64_t np = static_cast<uint64_t>(*noPrealloc);
+      bool cloneOk = m.kind == MapKind::SkStorage && m.flags == (np | static_cast<uint64_t>(*clone));
+      if (m.flags != np && !cloneOk)
+        return err(where + ": a " + *kind + " map needs flags " + std::to_string(np) +
+                   " (BPF_F_NO_PREALLOC)" +
+                   (m.kind == MapKind::SkStorage
+                        ? " or " + std::to_string(np | static_cast<uint64_t>(*clone)) + " (with BPF_F_CLONE)"
+                        : std::string(" and no other flag")) +
+                   " — the kernel refuses it otherwise, got " + std::to_string(m.flags));
     }
     // Attach-time cgroup storage: the key is the attachment's cgroup id (u64,
     // one value per cgroup shared by its attach types) or a 16-byte record of

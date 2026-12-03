@@ -59,6 +59,11 @@ def EBPF_ProgramOp : EBPF_Op<"program",
     Multi probes (kprobe_multi / kretprobe_multi / uprobe_multi / uretprobe_multi) require `arch` and an enumerated name list, e.g. `attach ["f1", "f2"]`. The verifier rejects an empty list, empty or duplicate names, and glob characters `*`, `?`, `[`. Other kinds cannot use a list. Item i becomes `mtarget <p> <i> <name>`; the loader attaches in list order and supplies cookie i, read by `ebpf.probe.target_index` (requirements_format.md §8). Schema attach_target must contain the identical ordered JSON string array, checked by ebpf-verify-schema.
     A GCC-suffixed kprobe name such as `__do_pipe_flags.part.0` may exist only in kallsyms, while BTF FUNC has the unsuffixed name. A program that reads no arguments can pass precheck, attach, and fire, but **does not observe the original function's semantics**: `.part` is an outlined remainder and omits calls returning in the inlined prefix. Argument readers stop with `kprobearg_unknown` when BTF FUNC is absent. An unsuffixed name absent from kallsyms fails attach; no other function is substituted. Downstream measurements cover three kernels.
     Schema checking requires declarations when coverage.programs = complete and checks kind / attach_target. fentry / fexit / sched_cls / kprobe / uprobe require declarations regardless of coverage. ebpf-compile accepts only program / func / timer.callback / user_ringbuf.callback directly under the module, and only `ebpf` / `arith` / `scf` operations in their bodies.
+    Experimental (not part of the v1 promise; may change in a later minor version): three optional attributes bound the program's effect summary (the atomic effects, semantic-access labels and class tags of the effect table, inferred over the program and its called functions, registered callbacks and tail-call slots). An absent attribute means no check; it is never read as an empty list.
+    - `effects [...]` (effect ceiling): atomic effect names (`read.kernel`, `write.map`, `deny`, ...) or class tags (`observe`, `emit`, `map-write`, `enforce`, `packet-mutate`, `dangerous`). An inferred effect is allowed when it is listed, or when every class tag of that effect is listed; so `effects ["observe", "emit"]` is the observe-only ceiling and `effects []` allows nothing. ebpf-verify-effects refuses an effect outside the ceiling, naming the effect, its class tags and the operation that brings it in.
+    - `access [...]` (access ceiling): semantic-access labels (`path`, `task.comm`, `credential`, ...) or `unclassified:<struct>.<field>` for a field without a label. ebpf-verify-effects refuses a read whose label is not listed, naming the label and the operation.
+    - `decides_on [...]` (expected decision dependencies): the set of reads that the program's enforcing decisions depend on. A decision is an operation of the program's own body whose own effects have the class tag `enforce` (a verdict, an integer return, a redirect, a context write, a signal); its dependencies are the classified operations whose results flow, through operands, region results and region arguments, into its operands or into the operands of the region operations that enclose it. Entries are `<label>:<struct>.<field>` (a labelled field read), `unclassified:<struct>.<field>`, `<label>` (a helper or kfunc read, such as `task.comm`), or `<effect>:<operation>` (a classified operation without an access label, such as `read.kernel:ctx.arg`). ebpf-verify-effects refuses a program whose union of decision dependencies differs from the stated set (naming the missing and unexpected entries), a program that states a non-empty set and has a decision with no dependency (reported as always-deny / always-drop ... when the outcome is a literal, and as no-deps otherwise), and a program that states a set but has no decision.
+    The op verifier refuses unknown names, duplicate entries and malformed `decides_on` entries.
 
     **Lowering**: Stage ② (ebpf-expand-regions) expands checked regions into cf branches and multiple blocks. Stage ③ normally creates `llvm.func @name(ptr) -> i32`, with kind-derived sections: `xdp`, `tp_btf/<tp>`, `fentry/<fn>`, `fexit/<fn>`, `kprobe/<fn>`, `uprobe/<sym>`, `tcx/<direction>` or `netkit/primary` / `netkit/peer`, `raw_tp/<tp>`, `kretprobe/<fn>`, `uretprobe/<sym>`, `iter/<target>`, `syscall`, `fmod_ret/<fn>`, or suffix-free `kprobe.multi` / `kretprobe.multi` / `uprobe.multi` / `uretprobe.multi`. It attaches `bpfabi.prog_type`, consumed by bpfabi-requirements.
 
@@ -75,10 +80,13 @@ def EBPF_ProgramOp : EBPF_Op<"program",
                        OptionalAttr<StrArrayAttr>:$attach_list,
                        OptionalAttr<StrAttr>:$arch,
                        UnitAttr:$sleepable,
-                       OptionalAttr<SymbolRefArrayAttr>:$map_symbols);
+                       OptionalAttr<SymbolRefArrayAttr>:$map_symbols,
+                       OptionalAttr<StrArrayAttr>:$effect_ceiling,
+                       OptionalAttr<StrArrayAttr>:$access_ceiling,
+                       OptionalAttr<StrArrayAttr>:$decides_on);
   let regions = (region MinSizedRegion<1>:$body);
   let assemblyFormat =
-      "$sym_name $kind custom<ProgramAttach>($attach, $attach_list) (`arch` $arch^)? (`sleepable` $sleepable^)? (`maps` $map_symbols^)? attr-dict-with-keyword $body";
+      "$sym_name $kind custom<ProgramAttach>($attach, $attach_list) (`arch` $arch^)? (`sleepable` $sleepable^)? (`maps` $map_symbols^)? (`effects` $effect_ceiling^)? (`access` $access_ceiling^)? (`decides_on` $decides_on^)? attr-dict-with-keyword $body";
   let hasVerifier = 1;
   let extraClassDeclaration = [{
     // ProgramAttaches.def FLAGS key: "sleepable" when the keyword is present, else "".
@@ -6429,6 +6437,197 @@ def EBPF_KernelDPathOp : EBPF_Op<"kernel.d_path"> {
   let arguments = (ins EBPF_ReservationType:$reservation, StrAttr:$field, EBPF_KPtrType:$ptr);
   let results = (outs I64:$status);
   let assemblyFormat = "$reservation $field `,` $ptr attr-dict `:` type($reservation) `,` type($ptr) `->` type($status)";
+  let hasVerifier = 1;
+}
+
+def EBPF_EntryFilenameMatchOp : EBPF_Op<"kernel.entry_filename_match"> {
+  let summary = "Match an unresolved filename from its own fentry context";
+  let description = [{
+    **Stage**: ① Input
+
+    **Meaning**: Match complete entry filename bytes on a component boundary.
+    Root matches exactly. Invalid pointers and incomplete replies yield false.
+
+    **Constraints**: Non-sleepable fentry/do_file_open only, with the pinned
+    filename.name layout. The literal is absolute and at most 62 non-NUL bytes.
+
+    **Lowering**: Guard slot 1 and use two bounded no-fault reads into private
+    storage before validating and comparing the reply.
+
+    **Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Guest admission is pending.
+
+    **Unsupported**: Resolved-path semantics and arbitrary pointers.
+  }];
+  let arguments = (ins EBPF_ContextType:$ctx, StrAttr:$literal);
+  let results = (outs I1:$matched);
+  let assemblyFormat = "$ctx `,` $literal attr-dict `:` type($ctx)";
+  let hasVerifier = 1;
+}
+
+def EBPF_ConnectIPv4DenyOp : EBPF_Op<"lsm.connect_ipv4_deny"> {
+  let summary = "Decide an IPv4 TCP connect against one allowed prefix in lsm/socket_connect";
+  let description = [{
+    **Stage**: ① Input
+
+    **Meaning**: Return true when this connect must be denied under a rule
+    that allows only the given IPv4 prefix. The rule covers a TCP stream
+    socket only: a null socket, a socket type other than SOCK_STREAM, a null
+    `sk` or a protocol other than IPPROTO_TCP yields false. For a TCP stream
+    socket, in this order: a null address or an `addrlen` below 2 (too short
+    to hold a family, negative included) yields true; a family other than
+    AF_INET yields false; AF_INET with an `addrlen` below 16 yields true;
+    otherwise the four address bytes are compared in network order with the
+    prefix, and an address outside it yields true. The port is not read.
+
+    With `addresses "ipv4+mapped"`, the rule also decides IPv4-mapped IPv6
+    destinations (`::ffff:a.b.c.d`) with the same prefix. After the family
+    read, AF_INET keeps the steps above. AF_INET6 with an `addrlen` below 24
+    (the shortest sockaddr_in6 a TCP connect accepts) yields true; otherwise
+    `sin6_addr` is copied once, and a failed copy yields true. An address
+    whose first ten bytes are not zero or whose next two are not 0xff is an
+    ordinary IPv6 address and yields false; a mapped address passes its last
+    four bytes to the same prefix test as AF_INET. Any other family yields
+    false. Without the keyword the rule covers AF_INET only.
+
+    With `allow6 "<prefix>" addresses "ipv4+mapped+ipv6"`, an AF_INET6
+    address that is not mapped is no longer allowed outright: its sixteen
+    copied bytes are compared in network order with the native IPv6 prefix,
+    and an address outside it yields true. The mapped test still runs first,
+    so a mapped address is decided only by the IPv4 prefix.
+
+    **Constraints**: Only in a non-sleepable lsm/socket_connect entry, on that
+    entry's context. The schema declares the hook's three arguments (socket,
+    sockaddr, i32 addrlen) and the kernel types `socket.type` (16-bit),
+    `socket.sk` (pointer to `sock`), `sock.sk_protocol` (16-bit),
+    `sockaddr.sa_family` (16-bit) and `sockaddr.sa_data` (8-bit array of at
+    least 6 elements). The prefix is written `a.b.c.d/n` with `0 <= n <= 32`
+    and no host bits set. `allow6` is required with `ipv4+mapped+ipv6` and
+    refused otherwise; it is written in the canonical RFC 5952 text
+    (lowercase, no leading zeros, the first longest zero run as `::`, no
+    dotted tail) with `0 <= n <= 128` and no host bits set.
+
+    **Lowering**: A chain of guarded branches into one join with an i1
+    argument. Each pointer is tested for null before any field read through
+    it; `addrlen` is compared signed; the family and type reads are CO-RE
+    loads; the address bytes are four 8-bit loads at `sa_data` + 2 to + 5
+    (`sin_addr` in `sockaddr_in`). Each byte that the prefix constrains is
+    compared as `(byte & mask) == value`; a byte the prefix leaves free is not
+    compared. With IPv4-mapped coverage the family test forks into the two
+    paths, AF_INET6 reads `sin6_addr` with one bounded 16-byte
+    `probe_read_kernel` at address + 8 into a private stack buffer, tests the
+    helper status before any buffer byte, and both paths pass their four
+    bytes to one join that holds the single prefix test. With native IPv6
+    coverage every not-mapped edge of the discriminator goes to one block
+    that compares the buffer bytes the IPv6 prefix constrains, as
+    `(byte & mask) == value` for a partial byte; it reads nothing new.
+
+    **Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Guest admission is pending; compiler tests
+    cover lowering, the raw decision certificate and its mutation controls.
+
+    **Unsupported**: Ports, more than one prefix per family, other hooks and
+    other socket types.
+  }];
+  let arguments = (ins EBPF_ContextType:$ctx, StrAttr:$prefix,
+                   OptionalAttr<StrAttr>:$prefix6,
+                   OptionalAttr<StrAttr>:$addresses);
+  let results = (outs I1:$deny);
+  let assemblyFormat = "$ctx `allow` $prefix (`allow6` $prefix6^)? (`addresses` $addresses^)? attr-dict `:` type($ctx)";
+  let extraClassDeclaration = [{
+    // True for both codings that read the AF_INET6 address.
+    bool coversMapped() {
+      return getAddresses() && (*getAddresses() == "ipv4+mapped" ||
+                                *getAddresses() == "ipv4+mapped+ipv6");
+    }
+    bool coversNativeIPv6() {
+      return getAddresses() && *getAddresses() == "ipv4+mapped+ipv6";
+    }
+  }];
+  let hasVerifier = 1;
+}
+
+def EBPF_FilePathMatchOp : EBPF_Op<"kernel.file_path_match"> {
+  let summary = "Resolve and compare an LSM file path in private storage";
+  let description = [{
+    **Stage**: ① Input
+
+    **Meaning**: Return the raw signed resolver status and whether its complete
+    path matches the literal exactly or on a component boundary. Root matches
+    exactly. A failed or malformed reply yields a false match.
+
+    **Constraints**: In non-sleepable lsm/file_open, the pointer comes from
+    argument zero of the same entry through a null check. In sleepable
+    lsm.s/bprm_check_security, argument zero supplies a checked linux_binprm
+    and the file pointer comes from its checked file member. This hook
+    matches exact path bytes and terminator only. The literal is an absolute,
+    NUL-free byte string of at most 63 bytes.
+
+    The optional classify result is exec-only. It reports resolver failure
+    (3), malformed or incomplete output (4), complete match (5), or
+    complete nonmatch (6).
+
+    **Lowering**: Resolve the CO-RE address of the embedded file.f_path into
+    an initialized private 64-byte buffer, then compare bounded bytes on
+    the successful reply path.
+
+    **Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Guest admission is pending; compiler tests cover lowering and requirements.
+
+    **Unsupported**: Other hooks, arbitrary pointers, truncated replies and
+    comparisons that equate path bytes with inode identity.
+  }];
+  let arguments = (ins EBPF_KPtrType:$file, StrAttr:$literal);
+  let results = (outs I32:$status, I1:$matched, Optional<I32>:$outcome);
+  let assemblyFormat = "$file `,` $literal attr-dict `:` type($file) (`classify` type($outcome)^)?";
+  let hasVerifier = 1;
+}
+
+def EBPF_PreservePriorOp : EBPF_Op<"lsm.preserve_prior"> {
+  let summary = "Return an inherited nonzero LSM verdict before the rule";
+  let description = [{
+    **Stage**: ① Input
+
+    **Meaning**: Read the previous verdict as i32. Return it verbatim when
+    nonzero. Continue evaluation only on zero.
+
+    **Constraints**: First operation of a non-sleepable lsm/file_open or
+    sleepable lsm.s/bprm_check_security entry. Requires the entry context
+    and the checked decision pipeline.
+
+    **Lowering**: Read the prior trampoline slot and branch directly to
+    either a forwarding return or the rule continuation.
+
+    An exec entry may name a diagnostic_ring for the forwarded-prior
+    event. The ring output status does not affect the forwarded verdict.
+
+    **Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Static compiler contract; guest evidence is separate.
+
+    **Unsupported**: Other hooks and rewritten or aggregated prior verdicts.
+  }];
+  let arguments = (ins EBPF_ContextType:$ctx, OptionalAttr<StrAttr>:$diagnostic_ring);
+  let assemblyFormat = "$ctx attr-dict `:` type($ctx)";
+  let hasVerifier = 1;
+}
+
+def EBPF_TaskCommMatchOp : EBPF_Op<"task.comm_match"> {
+  let summary = "Compare the current task comm with a bounded literal";
+  let description = [{
+    **Stage**: ① Input
+
+    **Meaning**: Return the helper status and byte equality through the NUL
+    following the literal. A nonzero status yields a false match.
+
+    **Constraints**: Non-sleepable lsm/file_open only. The literal has 1 to
+    15 bytes and no NUL.
+
+    **Lowering**: Call get_current_comm into an initialized private 16-byte
+    buffer and compare only on the zero-status edge.
+
+    **Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Compiler checks only; guest testing is separate.
+
+    **Unsupported**: Other hooks and executable identity matching.
+  }];
+  let arguments = (ins StrAttr:$literal);
+  let results = (outs I64:$status, I1:$matched);
+  let assemblyFormat = "$literal attr-dict";
   let hasVerifier = 1;
 }
 

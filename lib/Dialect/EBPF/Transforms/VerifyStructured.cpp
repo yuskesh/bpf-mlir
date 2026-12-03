@@ -222,7 +222,7 @@ CheckVerdict checkCheckedUses(AssumePresentOp a) {
   if (isa<KPtrType>(v.getType())) {
     // kfield.strncmp's operand origin (a trusted pointer only —  D1) is the op verifier's (KFieldStrncmpOp::verify).
     for (Operation *user : v.getUsers())
-      if (!isa<KFieldLoadOp, KFieldPtrOp, KFieldCopyOp, KPtrAddrOp, KernelDPathOp, KernelReadStrOp, KernelReadStrBufOp, SeqWriteOp, KFieldStoreOp, StorageGetOp, StorageDeleteOp,
+      if (!isa<KFieldLoadOp, KFieldPtrOp, KFieldCopyOp, KPtrAddrOp, KernelDPathOp, FilePathMatchOp, KernelReadStrOp, KernelReadStrBufOp, SeqWriteOp, KFieldStoreOp, StorageGetOp, StorageDeleteOp,
                ScxDsqInsertOp, ScxDsqInsertVtimeOp, ScxSelectCpuDflOp, ScxTaskSetDsqVtimeOp, ScxExitInfoOp, ScxTaskCpuOp, ScxTaskSetSliceOp,
                ScxPickIdleCpuOp, KfuncCallOp, KFieldStrncmpOp, SkToTcp6Op, SkToTcpOp, SkToTcpTimewaitOp, SkToTcpRequestOp, SkToUdp6Op,
                SkToUnixOp>(
@@ -400,6 +400,10 @@ CheckVerdict checkLinear(Operation *origin, Value res, bool socketTest = false) 
 CheckVerdict checkPacketInvalidation(Operation *prog) {
   SmallVector<Operation *> invalidators;
   prog->walk([&](Operation *op) {
+    // The shared predicate includes tail_call.try: the tail_call helper is a
+    // pktinval helper, and when the tail call fails the fallback continues
+    // with packet pointers already invalidated, so a window checked before it
+    // cannot be used in the fallback.
     if (opInvalidatesPacketPointers(op)) // Shared PacketNeutral invalidation predicate.
       invalidators.push_back(op);
   });
@@ -407,6 +411,13 @@ CheckVerdict checkPacketInvalidation(Operation *prog) {
     return CheckVerdict::Verified;
   // WindowPath MayExecute plus operations before use. Preserve walk order so
   // multiple invalidators keep the same diagnostic-note operation.
+  // MayExecute over-approximates: it also counts cycles that re-enter in_range,
+  // which recreate the window; the semantic-facts diagnostic uses the
+  // narrower DominatedBackward set. The two differ only for hand-written stage-2 input
+  // with in_range on a cycle, which ebpf-compile input cannot produce
+  // (packet.check is accepted only in unrolled loops, whose copies have no
+  // cycle). Work that lets in_range sit on a cycle must switch this check to
+  // DominatedBackward in the same plan and be gated on all three kernels.
   CheckVerdict v = CheckVerdict::Verified;
   prog->walk([&](PktCheckBrOp pk) {
     Block *in = pk.getInRange();

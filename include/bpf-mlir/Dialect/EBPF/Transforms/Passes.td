@@ -216,6 +216,84 @@ def EBPFPrintSemanticFacts : Pass<"ebpf-print-semantic-facts", "mlir::ModuleOp">
   }];
 }
 
+// Diagnostic-only pass outside the default pipeline: print each program's
+// effect summary to stderr without changing IR.
+def EBPFPrintEffects : Pass<"ebpf-print-effects", "mlir::ModuleOp"> {
+  let summary = "Experimental: Print each program's atomic effects, semantic-access labels and class tags";
+  let description = [{
+    For each ebpf.program, print the sorted atomic effects of its operations
+    (read.packet, write.map, emit.event, deny, ...), the semantic-access labels
+    of what it reads (path, task.comm, credential, ...) and the class tags of
+    those effects (observe, emit, map-write, enforce, packet-mutate, dangerous),
+    closed over called functions, registered callbacks and tail-call slots.
+    Helper, kfunc, field and verdict facts come from the effect table. An
+    operation, helper, kfunc or verdict value without a classification is an
+    error, never treated as pure; a field without a row is reported as
+    unclassified:<struct>.<field>. With `schema=<path>`, tail-call slots are the
+    declared prog_array slots; without it, every program of the same kind in the
+    module. The summary is a compiler fact about the source program, not a
+    check of the lowered code.
+  }];
+  let options = [
+    Option<"schemaPath", "schema", "std::string", /*default=*/"\"\"",
+           "canonical schema (JSON) path, for tail-call slots; empty uses every program of the same kind">
+  ];
+}
+
+// Stage-1 check in ebpf-compile: effect and access ceilings and the expected
+// decision dependencies of each ebpf.program.
+def EBPFVerifyEffects : Pass<"ebpf-verify-effects", "mlir::ModuleOp"> {
+  let summary = "Experimental: Check each program's effects and access labels against its ceilings, and its decision dependencies against decides_on";
+  let description = [{
+    Input invariant: stage-1 IR that the op verifiers accept. Output
+    invariant: every ebpf.program with an `effects` ceiling has inferred
+    effects inside it (an effect is inside when listed or when all its class
+    tags are listed); every program with an `access` ceiling reads only listed
+    access labels; every program with `decides_on` has enforcing decisions
+    whose union of dependencies equals the stated set, and none without a
+    dependency unless the stated set is empty. The inferred summary is the one
+    ebpf-print-effects prints (closed over called functions, registered
+    callbacks and tail-call slots). Preserves: all IR (the pass changes
+    nothing). Erases: nothing. Failure mode: an error on the operation that
+    brings in each offending effect or label, or on each decision without a
+    dependency (always-<effect> or no-deps) in a program that states a
+    non-empty decides_on, naming it, with a note on the program; a dependency mismatch names
+    the missing and the unexpected entries. A module without any of the three
+    attributes is not analysed at all. Decision dependencies follow operands,
+    region results and arguments and called functions, not memory (a value
+    stored to a map and loaded back ends at the load).
+  }];
+  let options = [
+    Option<"schemaPath", "schema", "std::string", /*default=*/"\"\"",
+           "canonical schema (JSON) path, for tail-call slots; empty uses every program of the same kind">
+  ];
+}
+
+// Diagnostic-only pass outside the default pipeline: print each program's
+// enforcing decisions and their dependencies to stderr without changing IR.
+def EBPFPrintDecisions : Pass<"ebpf-print-decisions", "mlir::ModuleOp"> {
+  let summary = "Experimental: Print each program's enforcing decisions and what they depend on";
+  let description = [{
+    For each ebpf.program whose effect summary has the class tag enforce,
+    print one line per enforcing decision of its own body (an operation whose
+    own effects include an enforce effect: a verdict, an integer return, a
+    redirect, a context write, a signal), with the sorted dependency set of its
+    backward slice. When the set is empty and the decision is not inside a
+    tail_call / redirect fallback, the line carries always-<effect> if the
+    outcome is also established (a literal verdict, a return of a literal, or a
+    verdict.if with a literal condition selecting an enforcing action, directly
+    in the program body), and no-deps otherwise: no tracked read is involved,
+    but which of the possible effects is taken is not known. A program whose
+    summary has enforce only through its closure prints that it has no own
+    decision. The facts are those ebpf-verify-effects checks against
+    decides_on; nothing is checked here.
+  }];
+  let options = [
+    Option<"schemaPath", "schema", "std::string", /*default=*/"\"\"",
+           "canonical schema (JSON) path, for tail-call slots; empty uses every program of the same kind">
+  ];
+}
+
 def EBPFWarnNonrootIndex : Pass<"ebpf-warn-nonroot-index", "mlir::ModuleOp"> {
   let summary = "Warn about ref.index shapes rejected by non-root loaders on some kernels (stage 1, nonblocking)";
   let description = [{
@@ -251,6 +329,24 @@ def EBPFWarnSharedRMW : Pass<"ebpf-warn-shared-rmw", "mlir::ModuleOp"> {
     rmwprobe's (docs/tools/rmwprobe.md). IR is unchanged; ebpf-compile runs it
     only with --warn-shared-rmw (default off).
   }];
+}
+
+def EBPFCaptureDecisions : Pass<"ebpf-capture-decisions", "mlir::ModuleOp"> {
+  let summary = "Experimental: Freeze per-occurrence source decision dependency contracts";
+  let options = [Option<"schemaPath", "schema", "std::string", "\"\"",
+                        "schema for declared call and tail-slot bindings">];
+}
+
+def EBPFCaptureEffects : Pass<"ebpf-capture-effects", "mlir::ModuleOp"> {
+  let summary = "Experimental: Capture opted-in source effect and call identities before lowering";
+  let description = [{
+    Preserve inferred source facts for programs carrying an effects, access or
+    decides_on attribute. A module with no such attribute is unchanged. These
+    internal certificates are not user declarations and must be checked at the
+    kernel-ABI stage before ELF emission.
+  }];
+  let options = [Option<"schemaPath", "schema", "std::string", "\"\"",
+                        "schema for declared tail-call slots">];
 }
 
 #endif // EBPF_TRANSFORMS_PASSES

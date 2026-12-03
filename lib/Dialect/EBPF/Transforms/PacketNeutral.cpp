@@ -137,6 +137,13 @@ constexpr llvm::StringLiteral kMsgCork[] = {"msg_cork_bytes"};
 constexpr llvm::StringLiteral kMsgPull[] = {"msg_pull_data"};
 constexpr llvm::StringLiteral kMsgPop[] = {"msg_pop_data"};
 // All classified helpers for consistency checks.
+// Absence from pktinval only says a helper does not invalidate packet
+// pointers, not that it leaves the packet unwritten. The seven helpers the
+// table started with (map lookup, update and delete, ktime_get_ns and the
+// three ring-buffer helpers) were admitted on two grounds: their kernel
+// bpf_func_proto has no writable memory argument (7.1.8 source), and the
+// lowering passes them only stack slots, map handles or reservations, never a
+// packet pointer.
 constexpr llvm::StringLiteral kAllHelpers[] = {
     "map_lookup_elem", "map_update_elem", "map_delete_elem", "ktime_get_ns",
     "ringbuf_reserve", "ringbuf_submit",  "ringbuf_discard", "trace_printk"};
@@ -305,6 +312,11 @@ std::optional<llvm::ArrayRef<llvm::StringLiteral>> mlir::ebpf::packetEffectHelpe
       .Default([](Operation *) { return R(); });
 }
 
+// The pktinval rows of the UAPI table are the union, over the kernel sources
+// the ABI generator reads, of the case labels of bpf_helper_changes_pkt_data()
+// in net/core/filter.c: a helper counts as invalidating if any of those
+// kernels lists it. After such a call the verifier invalidates every packet
+// pointer, on success and on failure alike.
 bool mlir::ebpf::helpersInvalidatePacketPointers(llvm::ArrayRef<llvm::StringRef> helpers) {
   for (llvm::StringRef h : helpers)
     if (bpfabi::isPacketInvalidatingHelper(h))
@@ -314,8 +326,11 @@ bool mlir::ebpf::helpersInvalidatePacketPointers(llvm::ArrayRef<llvm::StringRef>
 
 bool mlir::ebpf::opInvalidatesPacketPointers(Operation *op) {
   // Calls invalidate if any transitive callee does: kernel clears pointers in
-  // every frame. Current funcs cannot accept ctx, so cannot invalidate (false);
-  // keep this rule ready for context-argument support.
+  // every frame. A static func may take the context, but the ebpf.func
+  // verifier rejects every invalidating use of it in a callee (adjust_head,
+  // adjust_meta, adjust_tail, tail_call, the seg6 helpers and msg pull/pop),
+  // so this is false for every accepted input today. The walk stays so that
+  // a later change to that verifier rule is still seen here.
   if (auto call = dyn_cast<CallOp>(op)) {
     auto *callee = SymbolTable::lookupNearestSymbolFrom(op, call.getCalleeAttr());
     if (!callee || !isa<SubprogramOp>(callee))

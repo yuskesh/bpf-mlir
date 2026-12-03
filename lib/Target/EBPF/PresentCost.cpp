@@ -13,6 +13,12 @@
 // PresentOutline. Aggregated input+output counts above kMaxBPFArgs add three
 // per field (entry load plus worst-case spill/reload), and every output adds
 // two for exit stores through direct or aggregate pointers.
+//
+// The outline threshold is only safe if this estimate is an upper bound on the
+// instructions the backend emits for a region. The gate checks that: it
+// outlines every reservation in the repository with threshold 1 and compares
+// the estimate with each callee's real instruction count. A change to these
+// weights, or to the code shapes they describe, must keep that check green.
 //===----------------------------------------------------------------------===//
 
 #include "bpf-mlir/Target/EBPF/PresentCost.h"

@@ -5,7 +5,7 @@
 Each operation documents **Stage** (① Input = source-writable / ② Internal = created only by ebpf-expand-regions), **Meaning**, **Constraints**, **Lowering**, **Evidence** (feature IDs in [release_scope](../release_scope.md)), and **Unsupported**.
 See also [types](ebpf_types.md).
 
-- ① Input operations (306): `ebpf.arena.alloc` `ebpf.arena.base` `ebpf.arena.check` `ebpf.arena.free` `ebpf.arena.load` `ebpf.arena.store` `ebpf.bloom.peek` `ebpf.break` `ebpf.byteorder.from_be` `ebpf.byteorder.to_be` `ebpf.call` `ebpf.cgroup.retval` `ebpf.cgroup.set_retval` `ebpf.cgroup_storage.get` `ebpf.clone_redirect` `ebpf.continue` `ebpf.core.enum_value` `ebpf.core.field_exists` `ebpf.core.type_exists` `ebpf.cpu.id` `ebpf.csum.diff` `ebpf.csum.update` `ebpf.ctx.arg` `ebpf.ctx.field` `ebpf.ctx.field.store` `ebpf.ctx.func_arg` `ebpf.ctx.func_arg_cnt` `ebpf.ctx.func_ip` `ebpf.ctx.func_ret` `ebpf.ctx.load` `ebpf.ctx.retval` `ebpf.ctx.stack` `ebpf.devmap.lookup` `ebpf.dynptr.read` `ebpf.dynptr.write` `ebpf.elem.load` `ebpf.elem.store` `ebpf.ext.arg` `ebpf.fib.lookup` `ebpf.flow_keys.load` `ebpf.flow_keys.store` `ebpf.func` `ebpf.global.atomic_add` `ebpf.global.atomic_or` `ebpf.global.cmpxchg` `ebpf.global.kptr_load_rcu` `ebpf.global.kptr_xchg` `ebpf.global.load` `ebpf.global.ref` `ebpf.global.store` `ebpf.if` `ebpf.if.yield` `ebpf.iter.num` `ebpf.iter.scx_dsq` `ebpf.iter.yield` `ebpf.jiffies64` `ebpf.kaddr.container_of` `ebpf.kaddr.eq` `ebpf.kaddr.nonnull` `ebpf.kaddr.read` `ebpf.kaddr.strncmp` `ebpf.kconfig.load` `ebpf.kernel.d_path` `ebpf.kernel.read_scalar` `ebpf.kernel.read_str` `ebpf.kernel.read_str_buf` `ebpf.kfield.copy` `ebpf.kfield.load` `ebpf.kfield.ptr` `ebpf.kfield.store` `ebpf.kfield.strncmp` `ebpf.kfunc.call` `ebpf.kprobe.arg` `ebpf.kptr.addr` `ebpf.kptr.check` `ebpf.kptr.load_rcu` `ebpf.kptr.xchg` `ebpf.kref.check` `ebpf.ksym.exists` `ebpf.ksym.per_cpu_load` `ebpf.ksyscall.arg` `ebpf.ktime.boot_ns` `ebpf.ktime.coarse_ns` `ebpf.ktime.ns` `ebpf.ktime.tai_ns` `ebpf.l3_csum_replace` `ebpf.l4_csum_replace` `ebpf.lirc.sample` `ebpf.loop` `ebpf.loop.yield` `ebpf.lwt.seg6_action` `ebpf.lwt.seg6_adjust_srh` `ebpf.lwt.seg6_store_bytes` `ebpf.map.atomic_add` `ebpf.map.delete` `ebpf.map.for_each` `ebpf.map.for_each.yield` `ebpf.map.inner` `ebpf.map.lookup` `ebpf.map.lookup_percpu` `ebpf.map.peek` `ebpf.map.pop` `ebpf.map.push` `ebpf.map.try_delete` `ebpf.map.try_update` `ebpf.map.update` `ebpf.msg.apply_bytes` `ebpf.msg.cork_bytes` `ebpf.msg.pop_data` `ebpf.msg.pull_data` `ebpf.msg.redirect` `ebpf.numa.node_id` `ebpf.opt_buf.load` `ebpf.packet.check` `ebpf.packet.load` `ebpf.packet.store` `ebpf.packet.window_load` `ebpf.perf.output` `ebpf.probe.retval` `ebpf.probe.target_arg` `ebpf.probe.target_index` `ebpf.program` `ebpf.random.u32` `ebpf.rcu.region` `ebpf.record.field` `ebpf.record.make` `ebpf.redirect` `ebpf.redirect_map` `ebpf.ref.atomic_add` `ebpf.ref.check` `ebpf.ref.field.addr` `ebpf.ref.field.atomic_add` `ebpf.ref.field.atomic_or` `ebpf.ref.field.cmpxchg` `ebpf.ref.field.load` `ebpf.ref.field.store` `ebpf.ref.index` `ebpf.ref.load` `ebpf.ref.store` `ebpf.return` `ebpf.ringbuf.discard` `ebpf.ringbuf.discard_dynptr` `ebpf.ringbuf.if_reserved` `ebpf.ringbuf.output` `ebpf.ringbuf.reserve` `ebpf.ringbuf.reserve_dynptr` `ebpf.ringbuf.store_field` `ebpf.ringbuf.store_record` `ebpf.ringbuf.submit` `ebpf.ringbuf.submit_dynptr` `ebpf.scx.const` `ebpf.scx.cpu_curr` `ebpf.scx.cpuperf_cap` `ebpf.scx.cpuperf_set` `ebpf.scx.create_dsq` `ebpf.scx.dsq_insert` `ebpf.scx.dsq_insert_vtime` `ebpf.scx.dsq_move_to_local` `ebpf.scx.dsq_nr_queued` `ebpf.scx.dsq_peek` `ebpf.scx.dsq_reenq` `ebpf.scx.dump` `ebpf.scx.error` `ebpf.scx.exit` `ebpf.scx.exit_info` `ebpf.scx.kick_cpu` `ebpf.scx.now` `ebpf.scx.pick_idle_cpu` `ebpf.scx.select_cpu_dfl` `ebpf.scx.task_cpu` `ebpf.scx.task_set_dsq_vtime` `ebpf.scx.task_set_slice` `ebpf.seq.write` `ebpf.session.cookie.load` `ebpf.session.cookie.store` `ebpf.session.is_return` `ebpf.sk.ancestor_cgroup_id` `ebpf.sk.assign` `ebpf.sk.cgroup_id` `ebpf.sk.check` `ebpf.sk.field` `ebpf.sk.fullsock` `ebpf.sk.listener` `ebpf.sk.redirect` `ebpf.sk.redirect.request` `ebpf.sk.reuseport_cookie` `ebpf.sk.select_reuseport` `ebpf.sk.tcp_sock` `ebpf.sk.to_tcp` `ebpf.sk.to_tcp6` `ebpf.sk.to_tcp_request` `ebpf.sk.to_tcp_timewait` `ebpf.sk.to_udp6` `ebpf.sk.to_unix` `ebpf.skb.adjust_room` `ebpf.skb.ancestor_cgroup_id` `ebpf.skb.cgroup_classid` `ebpf.skb.cgroup_id` `ebpf.skb.change_head` `ebpf.skb.change_proto` `ebpf.skb.change_tail` `ebpf.skb.change_type` `ebpf.skb.check_mtu` `ebpf.skb.csum_level` `ebpf.skb.ecn_set_ce` `ebpf.skb.get_tunnel_key` `ebpf.skb.hash_recalc` `ebpf.skb.load_bytes` `ebpf.skb.load_bytes_relative` `ebpf.skb.netns_cookie` `ebpf.skb.pull_data` `ebpf.skb.set_hash` `ebpf.skb.set_hash_invalid` `ebpf.skb.set_tunnel_key` `ebpf.skb.sk` `ebpf.skb.socket_classid` `ebpf.skb.socket_uid` `ebpf.skb.store_bytes` `ebpf.skb.under_cgroup` `ebpf.skb.vlan_pop` `ebpf.skb.vlan_push` `ebpf.sock.lookup_tcp` `ebpf.sock.lookup_udp` `ebpf.sock.map_lookup` `ebpf.sock.map_update` `ebpf.sock.ref_check` `ebpf.sock.release` `ebpf.sock.skc_lookup_tcp` `ebpf.sock_addr.bind4` `ebpf.sock_addr.bind6` `ebpf.sock_addr.getsockopt` `ebpf.sock_addr.set_sun_path` `ebpf.sock_addr.setsockopt` `ebpf.sock_ops.cb_flags_set` `ebpf.sock_ops.getsockopt` `ebpf.sock_ops.load_hdr_opt` `ebpf.sock_ops.reserve_hdr_opt` `ebpf.sock_ops.setsockopt` `ebpf.sock_ops.setsockopt_name` `ebpf.sock_ops.store_hdr_opt` `ebpf.spin.region` `ebpf.stack.kernel_id` `ebpf.stack.user_id` `ebpf.storage.delete` `ebpf.storage.get` `ebpf.str.snprintf` `ebpf.str_buf.eq` `ebpf.str_buf.literal` `ebpf.str_buf.strtol` `ebpf.str_buf.strtoul` `ebpf.sys.bpf` `ebpf.sys.close` `ebpf.sysctl.get_current_value` `ebpf.sysctl.get_name` `ebpf.sysctl.get_new_value` `ebpf.sysctl.set_new_value` `ebpf.tail_call` `ebpf.task.ancestor_cgroup_id` `ebpf.task.cgroup_id` `ebpf.task.comm` `ebpf.task.current_btf` `ebpf.task.current_raw` `ebpf.task.find_vma` `ebpf.task.find_vma.yield` `ebpf.task.ns_pid_tgid` `ebpf.task.pid_tgid` `ebpf.task.pt_regs` `ebpf.task.send_signal` `ebpf.task.send_signal_thread` `ebpf.task.uid_gid` `ebpf.task.under_cgroup` `ebpf.timer.callback` `ebpf.timer.cancel` `ebpf.timer.done` `ebpf.timer.init` `ebpf.timer.set_callback` `ebpf.timer.start` `ebpf.tp.buffer.load` `ebpf.tp.buffer.store` `ebpf.tp.field` `ebpf.tp.field.copy` `ebpf.trace.printk` `ebpf.uprobe.arg` `ebpf.usdt.arg` `ebpf.user.addr` `ebpf.user.copy` `ebpf.user.copy_task` `ebpf.user.read` `ebpf.user.read_str` `ebpf.user.str_at` `ebpf.user_ringbuf.callback` `ebpf.user_ringbuf.done` `ebpf.user_ringbuf.drain` `ebpf.verdict` `ebpf.verdict.if` `ebpf.xdp.adjust_head` `ebpf.xdp.adjust_meta` `ebpf.xdp.adjust_tail` `ebpf.xdp.buff_len` `ebpf.xdp.load_bytes` `ebpf.xdp.meta_check` `ebpf.xdp.meta_load` `ebpf.xdp.meta_store` `ebpf.xdp.store_bytes` `ebpf.xsk.lookup` `ebpf.yield`
+- ① Input operations (311): `ebpf.arena.alloc` `ebpf.arena.base` `ebpf.arena.check` `ebpf.arena.free` `ebpf.arena.load` `ebpf.arena.store` `ebpf.bloom.peek` `ebpf.break` `ebpf.byteorder.from_be` `ebpf.byteorder.to_be` `ebpf.call` `ebpf.cgroup.retval` `ebpf.cgroup.set_retval` `ebpf.cgroup_storage.get` `ebpf.clone_redirect` `ebpf.continue` `ebpf.core.enum_value` `ebpf.core.field_exists` `ebpf.core.type_exists` `ebpf.cpu.id` `ebpf.csum.diff` `ebpf.csum.update` `ebpf.ctx.arg` `ebpf.ctx.field` `ebpf.ctx.field.store` `ebpf.ctx.func_arg` `ebpf.ctx.func_arg_cnt` `ebpf.ctx.func_ip` `ebpf.ctx.func_ret` `ebpf.ctx.load` `ebpf.ctx.retval` `ebpf.ctx.stack` `ebpf.devmap.lookup` `ebpf.dynptr.read` `ebpf.dynptr.write` `ebpf.elem.load` `ebpf.elem.store` `ebpf.ext.arg` `ebpf.fib.lookup` `ebpf.flow_keys.load` `ebpf.flow_keys.store` `ebpf.func` `ebpf.global.atomic_add` `ebpf.global.atomic_or` `ebpf.global.cmpxchg` `ebpf.global.kptr_load_rcu` `ebpf.global.kptr_xchg` `ebpf.global.load` `ebpf.global.ref` `ebpf.global.store` `ebpf.if` `ebpf.if.yield` `ebpf.iter.num` `ebpf.iter.scx_dsq` `ebpf.iter.yield` `ebpf.jiffies64` `ebpf.kaddr.container_of` `ebpf.kaddr.eq` `ebpf.kaddr.nonnull` `ebpf.kaddr.read` `ebpf.kaddr.strncmp` `ebpf.kconfig.load` `ebpf.kernel.d_path` `ebpf.kernel.entry_filename_match` `ebpf.kernel.file_path_match` `ebpf.kernel.read_scalar` `ebpf.kernel.read_str` `ebpf.kernel.read_str_buf` `ebpf.kfield.copy` `ebpf.kfield.load` `ebpf.kfield.ptr` `ebpf.kfield.store` `ebpf.kfield.strncmp` `ebpf.kfunc.call` `ebpf.kprobe.arg` `ebpf.kptr.addr` `ebpf.kptr.check` `ebpf.kptr.load_rcu` `ebpf.kptr.xchg` `ebpf.kref.check` `ebpf.ksym.exists` `ebpf.ksym.per_cpu_load` `ebpf.ksyscall.arg` `ebpf.ktime.boot_ns` `ebpf.ktime.coarse_ns` `ebpf.ktime.ns` `ebpf.ktime.tai_ns` `ebpf.l3_csum_replace` `ebpf.l4_csum_replace` `ebpf.lirc.sample` `ebpf.loop` `ebpf.loop.yield` `ebpf.lsm.connect_ipv4_deny` `ebpf.lsm.preserve_prior` `ebpf.lwt.seg6_action` `ebpf.lwt.seg6_adjust_srh` `ebpf.lwt.seg6_store_bytes` `ebpf.map.atomic_add` `ebpf.map.delete` `ebpf.map.for_each` `ebpf.map.for_each.yield` `ebpf.map.inner` `ebpf.map.lookup` `ebpf.map.lookup_percpu` `ebpf.map.peek` `ebpf.map.pop` `ebpf.map.push` `ebpf.map.try_delete` `ebpf.map.try_update` `ebpf.map.update` `ebpf.msg.apply_bytes` `ebpf.msg.cork_bytes` `ebpf.msg.pop_data` `ebpf.msg.pull_data` `ebpf.msg.redirect` `ebpf.numa.node_id` `ebpf.opt_buf.load` `ebpf.packet.check` `ebpf.packet.load` `ebpf.packet.store` `ebpf.packet.window_load` `ebpf.perf.output` `ebpf.probe.retval` `ebpf.probe.target_arg` `ebpf.probe.target_index` `ebpf.program` `ebpf.random.u32` `ebpf.rcu.region` `ebpf.record.field` `ebpf.record.make` `ebpf.redirect` `ebpf.redirect_map` `ebpf.ref.atomic_add` `ebpf.ref.check` `ebpf.ref.field.addr` `ebpf.ref.field.atomic_add` `ebpf.ref.field.atomic_or` `ebpf.ref.field.cmpxchg` `ebpf.ref.field.load` `ebpf.ref.field.store` `ebpf.ref.index` `ebpf.ref.load` `ebpf.ref.store` `ebpf.return` `ebpf.ringbuf.discard` `ebpf.ringbuf.discard_dynptr` `ebpf.ringbuf.if_reserved` `ebpf.ringbuf.output` `ebpf.ringbuf.reserve` `ebpf.ringbuf.reserve_dynptr` `ebpf.ringbuf.store_field` `ebpf.ringbuf.store_record` `ebpf.ringbuf.submit` `ebpf.ringbuf.submit_dynptr` `ebpf.scx.const` `ebpf.scx.cpu_curr` `ebpf.scx.cpuperf_cap` `ebpf.scx.cpuperf_set` `ebpf.scx.create_dsq` `ebpf.scx.dsq_insert` `ebpf.scx.dsq_insert_vtime` `ebpf.scx.dsq_move_to_local` `ebpf.scx.dsq_nr_queued` `ebpf.scx.dsq_peek` `ebpf.scx.dsq_reenq` `ebpf.scx.dump` `ebpf.scx.error` `ebpf.scx.exit` `ebpf.scx.exit_info` `ebpf.scx.kick_cpu` `ebpf.scx.now` `ebpf.scx.pick_idle_cpu` `ebpf.scx.select_cpu_dfl` `ebpf.scx.task_cpu` `ebpf.scx.task_set_dsq_vtime` `ebpf.scx.task_set_slice` `ebpf.seq.write` `ebpf.session.cookie.load` `ebpf.session.cookie.store` `ebpf.session.is_return` `ebpf.sk.ancestor_cgroup_id` `ebpf.sk.assign` `ebpf.sk.cgroup_id` `ebpf.sk.check` `ebpf.sk.field` `ebpf.sk.fullsock` `ebpf.sk.listener` `ebpf.sk.redirect` `ebpf.sk.redirect.request` `ebpf.sk.reuseport_cookie` `ebpf.sk.select_reuseport` `ebpf.sk.tcp_sock` `ebpf.sk.to_tcp` `ebpf.sk.to_tcp6` `ebpf.sk.to_tcp_request` `ebpf.sk.to_tcp_timewait` `ebpf.sk.to_udp6` `ebpf.sk.to_unix` `ebpf.skb.adjust_room` `ebpf.skb.ancestor_cgroup_id` `ebpf.skb.cgroup_classid` `ebpf.skb.cgroup_id` `ebpf.skb.change_head` `ebpf.skb.change_proto` `ebpf.skb.change_tail` `ebpf.skb.change_type` `ebpf.skb.check_mtu` `ebpf.skb.csum_level` `ebpf.skb.ecn_set_ce` `ebpf.skb.get_tunnel_key` `ebpf.skb.hash_recalc` `ebpf.skb.load_bytes` `ebpf.skb.load_bytes_relative` `ebpf.skb.netns_cookie` `ebpf.skb.pull_data` `ebpf.skb.set_hash` `ebpf.skb.set_hash_invalid` `ebpf.skb.set_tunnel_key` `ebpf.skb.sk` `ebpf.skb.socket_classid` `ebpf.skb.socket_uid` `ebpf.skb.store_bytes` `ebpf.skb.under_cgroup` `ebpf.skb.vlan_pop` `ebpf.skb.vlan_push` `ebpf.sock.lookup_tcp` `ebpf.sock.lookup_udp` `ebpf.sock.map_lookup` `ebpf.sock.map_update` `ebpf.sock.ref_check` `ebpf.sock.release` `ebpf.sock.skc_lookup_tcp` `ebpf.sock_addr.bind4` `ebpf.sock_addr.bind6` `ebpf.sock_addr.getsockopt` `ebpf.sock_addr.set_sun_path` `ebpf.sock_addr.setsockopt` `ebpf.sock_ops.cb_flags_set` `ebpf.sock_ops.getsockopt` `ebpf.sock_ops.load_hdr_opt` `ebpf.sock_ops.reserve_hdr_opt` `ebpf.sock_ops.setsockopt` `ebpf.sock_ops.setsockopt_name` `ebpf.sock_ops.store_hdr_opt` `ebpf.spin.region` `ebpf.stack.kernel_id` `ebpf.stack.user_id` `ebpf.storage.delete` `ebpf.storage.get` `ebpf.str.snprintf` `ebpf.str_buf.eq` `ebpf.str_buf.literal` `ebpf.str_buf.strtol` `ebpf.str_buf.strtoul` `ebpf.sys.bpf` `ebpf.sys.close` `ebpf.sysctl.get_current_value` `ebpf.sysctl.get_name` `ebpf.sysctl.get_new_value` `ebpf.sysctl.set_new_value` `ebpf.tail_call` `ebpf.task.ancestor_cgroup_id` `ebpf.task.cgroup_id` `ebpf.task.comm` `ebpf.task.comm_match` `ebpf.task.current_btf` `ebpf.task.current_raw` `ebpf.task.find_vma` `ebpf.task.find_vma.yield` `ebpf.task.ns_pid_tgid` `ebpf.task.pid_tgid` `ebpf.task.pt_regs` `ebpf.task.send_signal` `ebpf.task.send_signal_thread` `ebpf.task.uid_gid` `ebpf.task.under_cgroup` `ebpf.timer.callback` `ebpf.timer.cancel` `ebpf.timer.done` `ebpf.timer.init` `ebpf.timer.set_callback` `ebpf.timer.start` `ebpf.tp.buffer.load` `ebpf.tp.buffer.store` `ebpf.tp.field` `ebpf.tp.field.copy` `ebpf.trace.printk` `ebpf.uprobe.arg` `ebpf.usdt.arg` `ebpf.user.addr` `ebpf.user.copy` `ebpf.user.copy_task` `ebpf.user.read` `ebpf.user.read_str` `ebpf.user.str_at` `ebpf.user_ringbuf.callback` `ebpf.user_ringbuf.done` `ebpf.user_ringbuf.drain` `ebpf.verdict` `ebpf.verdict.if` `ebpf.xdp.adjust_head` `ebpf.xdp.adjust_meta` `ebpf.xdp.adjust_tail` `ebpf.xdp.buff_len` `ebpf.xdp.load_bytes` `ebpf.xdp.meta_check` `ebpf.xdp.meta_load` `ebpf.xdp.meta_store` `ebpf.xdp.store_bytes` `ebpf.xsk.lookup` `ebpf.yield`
 - ② Internal operations (28): `ebpf.arena.alloc_br` `ebpf.arena.check_br` `ebpf.arena.free_pages` `ebpf.assume_present` `ebpf.bpf_loop` `ebpf.callback.return` `ebpf.elem.at` `ebpf.elem.in_range` `ebpf.elem.mask` `ebpf.find_vma_call` `ebpf.for_each_map_elem` `ebpf.is_present` `ebpf.iter_num.begin` `ebpf.iter_num.end` `ebpf.iter_num.next_br` `ebpf.iter_scx_dsq.begin` `ebpf.iter_scx_dsq.end` `ebpf.iter_scx_dsq.next_br` `ebpf.ksym.per_cpu_br` `ebpf.loop.spill` `ebpf.loop_callback` `ebpf.meta.check_br` `ebpf.pkt.check_br` `ebpf.rcu.lock` `ebpf.rcu.unlock` `ebpf.spin.lock` `ebpf.spin.unlock` `ebpf.tail_call.try`
 
 ## ① Input operations
@@ -2482,6 +2482,111 @@ operation ::= `ebpf.kernel.d_path` $reservation $field `,` $ptr attr-dict `:` ty
 
 
 
+### `ebpf.kernel.entry_filename_match` (ebpf::EntryFilenameMatchOp)
+
+_Match an unresolved filename from its own fentry context_
+
+Syntax:
+
+```
+operation ::= `ebpf.kernel.entry_filename_match` $ctx `,` $literal attr-dict `:` type($ctx)
+```
+
+**Stage**: ① Input
+
+**Meaning**: Match complete entry filename bytes on a component boundary.
+Root matches exactly. Invalid pointers and incomplete replies yield false.
+
+**Constraints**: Non-sleepable fentry/do_file_open only, with the pinned
+filename.name layout. The literal is absolute and at most 62 non-NUL bytes.
+
+**Lowering**: Guard slot 1 and use two bounded no-fault reads into private
+storage before validating and comparing the reply.
+
+**Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Guest admission is pending.
+
+**Unsupported**: Resolved-path semantics and arbitrary pointers.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>literal</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `matched` | 1-bit signless integer |
+
+
+
+### `ebpf.kernel.file_path_match` (ebpf::FilePathMatchOp)
+
+_Resolve and compare an LSM file path in private storage_
+
+Syntax:
+
+```
+operation ::= `ebpf.kernel.file_path_match` $file `,` $literal attr-dict `:` type($file) (`classify` type($outcome)^)?
+```
+
+**Stage**: ① Input
+
+**Meaning**: Return the raw signed resolver status and whether its complete
+path matches the literal exactly or on a component boundary. Root matches
+exactly. A failed or malformed reply yields a false match.
+
+**Constraints**: In non-sleepable lsm/file_open, the pointer comes from
+argument zero of the same entry through a null check. In sleepable
+lsm.s/bprm_check_security, argument zero supplies a checked linux_binprm
+and the file pointer comes from its checked file member. This hook
+matches exact path bytes and terminator only. The literal is an absolute,
+NUL-free byte string of at most 63 bytes.
+
+The optional classify result is exec-only. It reports resolver failure
+(3), malformed or incomplete output (4), complete match (5), or
+complete nonmatch (6).
+
+**Lowering**: Resolve the CO-RE address of the embedded file.f_path into
+an initialized private 64-byte buffer, then compare bounded bytes on
+the successful reply path.
+
+**Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Guest admission is pending; compiler tests cover lowering and requirements.
+
+**Unsupported**: Other hooks, arbitrary pointers, truncated replies and
+comparisons that equate path bytes with inode identity.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>literal</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `file` | a pointer to an internal kernel struct obtained from tracing arguments |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 32-bit signless integer |
+| `matched` | 1-bit signless integer |
+| `outcome` | 32-bit signless integer |
+
+
+
 ### `ebpf.kernel.read_scalar` (ebpf::KernelReadScalarOp)
 
 _Read a fixed-width scalar from a ptr kprobe argument, returning value and raw helper status_
@@ -3566,6 +3671,143 @@ Traits: `AttrSizedOperandSegments`, `HasParent<LoopOp>`, `Terminator`
 | :-----: | ----------- |
 | `values` | variadic of signless integer |
 | `stop` | 1-bit signless integer |
+
+
+
+### `ebpf.lsm.connect_ipv4_deny` (ebpf::ConnectIPv4DenyOp)
+
+_Decide an IPv4 TCP connect against one allowed prefix in lsm/socket_connect_
+
+Syntax:
+
+```
+operation ::= `ebpf.lsm.connect_ipv4_deny` $ctx `allow` $prefix (`allow6` $prefix6^)? (`addresses` $addresses^)? attr-dict `:` type($ctx)
+```
+
+**Stage**: ① Input
+
+**Meaning**: Return true when this connect must be denied under a rule
+that allows only the given IPv4 prefix. The rule covers a TCP stream
+socket only: a null socket, a socket type other than SOCK_STREAM, a null
+`sk` or a protocol other than IPPROTO_TCP yields false. For a TCP stream
+socket, in this order: a null address or an `addrlen` below 2 (too short
+to hold a family, negative included) yields true; a family other than
+AF_INET yields false; AF_INET with an `addrlen` below 16 yields true;
+otherwise the four address bytes are compared in network order with the
+prefix, and an address outside it yields true. The port is not read.
+
+With `addresses "ipv4+mapped"`, the rule also decides IPv4-mapped IPv6
+destinations (`::ffff:a.b.c.d`) with the same prefix. After the family
+read, AF_INET keeps the steps above. AF_INET6 with an `addrlen` below 24
+(the shortest sockaddr_in6 a TCP connect accepts) yields true; otherwise
+`sin6_addr` is copied once, and a failed copy yields true. An address
+whose first ten bytes are not zero or whose next two are not 0xff is an
+ordinary IPv6 address and yields false; a mapped address passes its last
+four bytes to the same prefix test as AF_INET. Any other family yields
+false. Without the keyword the rule covers AF_INET only.
+
+With `allow6 "<prefix>" addresses "ipv4+mapped+ipv6"`, an AF_INET6
+address that is not mapped is no longer allowed outright: its sixteen
+copied bytes are compared in network order with the native IPv6 prefix,
+and an address outside it yields true. The mapped test still runs first,
+so a mapped address is decided only by the IPv4 prefix.
+
+**Constraints**: Only in a non-sleepable lsm/socket_connect entry, on that
+entry's context. The schema declares the hook's three arguments (socket,
+sockaddr, i32 addrlen) and the kernel types `socket.type` (16-bit),
+`socket.sk` (pointer to `sock`), `sock.sk_protocol` (16-bit),
+`sockaddr.sa_family` (16-bit) and `sockaddr.sa_data` (8-bit array of at
+least 6 elements). The prefix is written `a.b.c.d/n` with `0 <= n <= 32`
+and no host bits set. `allow6` is required with `ipv4+mapped+ipv6` and
+refused otherwise; it is written in the canonical RFC 5952 text
+(lowercase, no leading zeros, the first longest zero run as `::`, no
+dotted tail) with `0 <= n <= 128` and no host bits set.
+
+**Lowering**: A chain of guarded branches into one join with an i1
+argument. Each pointer is tested for null before any field read through
+it; `addrlen` is compared signed; the family and type reads are CO-RE
+loads; the address bytes are four 8-bit loads at `sa_data` + 2 to + 5
+(`sin_addr` in `sockaddr_in`). Each byte that the prefix constrains is
+compared as `(byte & mask) == value`; a byte the prefix leaves free is not
+compared. With IPv4-mapped coverage the family test forks into the two
+paths, AF_INET6 reads `sin6_addr` with one bounded 16-byte
+`probe_read_kernel` at address + 8 into a private stack buffer, tests the
+helper status before any buffer byte, and both paths pass their four
+bytes to one join that holds the single prefix test. With native IPv6
+coverage every not-mapped edge of the discriminator goes to one block
+that compares the buffer bytes the IPv6 prefix constrains, as
+`(byte & mask) == value` for a partial byte; it reads nothing new.
+
+**Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Guest admission is pending; compiler tests
+cover lowering, the raw decision certificate and its mutation controls.
+
+**Unsupported**: Ports, more than one prefix per family, other hooks and
+other socket types.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>prefix</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+<tr><td><code>prefix6</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+<tr><td><code>addresses</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `deny` | 1-bit signless integer |
+
+
+
+### `ebpf.lsm.preserve_prior` (ebpf::PreservePriorOp)
+
+_Return an inherited nonzero LSM verdict before the rule_
+
+Syntax:
+
+```
+operation ::= `ebpf.lsm.preserve_prior` $ctx attr-dict `:` type($ctx)
+```
+
+**Stage**: ① Input
+
+**Meaning**: Read the previous verdict as i32. Return it verbatim when
+nonzero. Continue evaluation only on zero.
+
+**Constraints**: First operation of a non-sleepable lsm/file_open or
+sleepable lsm.s/bprm_check_security entry. Requires the entry context
+and the checked decision pipeline.
+
+**Lowering**: Read the prior trampoline slot and branch directly to
+either a forwarding return or the rule continuation.
+
+An exec entry may name a diagnostic_ring for the forwarded-prior
+event. The ring output status does not affect the forwarded verdict.
+
+**Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Static compiler contract; guest evidence is separate.
+
+**Unsupported**: Other hooks and rewritten or aggregated prior verdicts.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>diagnostic_ring</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+</table>
+
+#### Operands:
+
+| Operand | Description |
+| :-----: | ----------- |
+| `ctx` | an eBPF program context carrying its attach kind |
 
 
 
@@ -4800,7 +5042,7 @@ _EBPF program with an attach kind_
 Syntax:
 
 ```
-operation ::= `ebpf.program` $sym_name $kind custom<ProgramAttach>($attach, $attach_list) (`arch` $arch^)? (`sleepable` $sleepable^)? (`maps` $map_symbols^)? attr-dict-with-keyword $body
+operation ::= `ebpf.program` $sym_name $kind custom<ProgramAttach>($attach, $attach_list) (`arch` $arch^)? (`sleepable` $sleepable^)? (`maps` $map_symbols^)? (`effects` $effect_ceiling^)? (`access` $access_ceiling^)? (`decides_on` $decides_on^)? attr-dict-with-keyword $body
 ```
 
 **Stage**: ① Input
@@ -4815,6 +5057,11 @@ sk_skb accepts `attach "verdict:<map>"` for the non-stream verdict hook (`sk_skb
 Multi probes (kprobe_multi / kretprobe_multi / uprobe_multi / uretprobe_multi) require `arch` and an enumerated name list, e.g. `attach ["f1", "f2"]`. The verifier rejects an empty list, empty or duplicate names, and glob characters `*`, `?`, `[`. Other kinds cannot use a list. Item i becomes `mtarget <p> <i> <name>`; the loader attaches in list order and supplies cookie i, read by `ebpf.probe.target_index` (requirements_format.md §8). Schema attach_target must contain the identical ordered JSON string array, checked by ebpf-verify-schema.
 A GCC-suffixed kprobe name such as `__do_pipe_flags.part.0` may exist only in kallsyms, while BTF FUNC has the unsuffixed name. A program that reads no arguments can pass precheck, attach, and fire, but **does not observe the original function's semantics**: `.part` is an outlined remainder and omits calls returning in the inlined prefix. Argument readers stop with `kprobearg_unknown` when BTF FUNC is absent. An unsuffixed name absent from kallsyms fails attach; no other function is substituted. Downstream measurements cover three kernels.
 Schema checking requires declarations when coverage.programs = complete and checks kind / attach_target. fentry / fexit / sched_cls / kprobe / uprobe require declarations regardless of coverage. ebpf-compile accepts only program / func / timer.callback / user_ringbuf.callback directly under the module, and only `ebpf` / `arith` / `scf` operations in their bodies.
+Experimental (not part of the v1 promise; may change in a later minor version): three optional attributes bound the program's effect summary (the atomic effects, semantic-access labels and class tags of the effect table, inferred over the program and its called functions, registered callbacks and tail-call slots). An absent attribute means no check; it is never read as an empty list.
+- `effects [...]` (effect ceiling): atomic effect names (`read.kernel`, `write.map`, `deny`, ...) or class tags (`observe`, `emit`, `map-write`, `enforce`, `packet-mutate`, `dangerous`). An inferred effect is allowed when it is listed, or when every class tag of that effect is listed; so `effects ["observe", "emit"]` is the observe-only ceiling and `effects []` allows nothing. ebpf-verify-effects refuses an effect outside the ceiling, naming the effect, its class tags and the operation that brings it in.
+- `access [...]` (access ceiling): semantic-access labels (`path`, `task.comm`, `credential`, ...) or `unclassified:<struct>.<field>` for a field without a label. ebpf-verify-effects refuses a read whose label is not listed, naming the label and the operation.
+- `decides_on [...]` (expected decision dependencies): the set of reads that the program's enforcing decisions depend on. A decision is an operation of the program's own body whose own effects have the class tag `enforce` (a verdict, an integer return, a redirect, a context write, a signal); its dependencies are the classified operations whose results flow, through operands, region results and region arguments, into its operands or into the operands of the region operations that enclose it. Entries are `<label>:<struct>.<field>` (a labelled field read), `unclassified:<struct>.<field>`, `<label>` (a helper or kfunc read, such as `task.comm`), or `<effect>:<operation>` (a classified operation without an access label, such as `read.kernel:ctx.arg`). ebpf-verify-effects refuses a program whose union of decision dependencies differs from the stated set (naming the missing and unexpected entries), a program that states a non-empty set and has a decision with no dependency (reported as always-deny / always-drop ... when the outcome is a literal, and as no-deps otherwise), and a program that states a set but has no decision.
+The op verifier refuses unknown names, duplicate entries and malformed `decides_on` entries.
 
 **Lowering**: Stage ② (ebpf-expand-regions) expands checked regions into cf branches and multiple blocks. Stage ③ normally creates `llvm.func @name(ptr) -> i32`, with kind-derived sections: `xdp`, `tp_btf/<tp>`, `fentry/<fn>`, `fexit/<fn>`, `kprobe/<fn>`, `uprobe/<sym>`, `tcx/<direction>` or `netkit/primary` / `netkit/peer`, `raw_tp/<tp>`, `kretprobe/<fn>`, `uretprobe/<sym>`, `iter/<target>`, `syscall`, `fmod_ret/<fn>`, or suffix-free `kprobe.multi` / `kretprobe.multi` / `uprobe.multi` / `uretprobe.multi`. It attaches `bpfabi.prog_type`, consumed by bpfabi-requirements.
 
@@ -4837,6 +5084,9 @@ Interfaces: `Symbol`
 <tr><td><code>arch</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
 <tr><td><code>sleepable</code></td><td>::mlir::UnitAttr</td><td>unit attribute</td></tr>
 <tr><td><code>map_symbols</code></td><td>::mlir::ArrayAttr</td><td>symbol ref array attribute</td></tr>
+<tr><td><code>effect_ceiling</code></td><td>::mlir::ArrayAttr</td><td>string array attribute</td></tr>
+<tr><td><code>access_ceiling</code></td><td>::mlir::ArrayAttr</td><td>string array attribute</td></tr>
+<tr><td><code>decides_on</code></td><td>::mlir::ArrayAttr</td><td>string array attribute</td></tr>
 </table>
 
 
@@ -9936,6 +10186,47 @@ operation ::= `ebpf.task.comm` $reservation $field attr-dict `:` type($reservati
 | Result | Description |
 | :----: | ----------- |
 | `status` | 64-bit signless integer |
+
+
+
+### `ebpf.task.comm_match` (ebpf::TaskCommMatchOp)
+
+_Compare the current task comm with a bounded literal_
+
+Syntax:
+
+```
+operation ::= `ebpf.task.comm_match` $literal attr-dict
+```
+
+**Stage**: ① Input
+
+**Meaning**: Return the helper status and byte equality through the NUL
+following the literal. A nonzero status yields a false match.
+
+**Constraints**: Non-sleepable lsm/file_open only. The literal has 1 to
+15 bytes and no NUL.
+
+**Lowering**: Call get_current_comm into an initialized private 16-byte
+buffer and compare only on the zero-status edge.
+
+**Evidence**: Out of scope — experimental: not part of the v1 promise; may change in a later minor version. Compiler checks only; guest testing is separate.
+
+**Unsupported**: Other hooks and executable identity matching.
+
+#### Attributes:
+
+<table>
+<tr><th>Attribute</th><th>MLIR Type</th><th>Description</th></tr>
+<tr><td><code>literal</code></td><td>::mlir::StringAttr</td><td>string attribute</td></tr>
+</table>
+
+#### Results:
+
+| Result | Description |
+| :----: | ----------- |
+| `status` | 64-bit signless integer |
+| `matched` | 1-bit signless integer |
 
 
 

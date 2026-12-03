@@ -21,6 +21,10 @@
 using namespace mlir;
 using namespace mlir::ebpf;
 
+// A context is keyed by its owner program: in the 7.3.1, 7.1.8, 6.12.111 and
+// 6.6.157 sources the verifier allows a kfunc call from properties of the
+// loaded program alone (env->prog), whether the call is in the program body,
+// a static subprogram or a global one.
 StringRef CallContext::kind() const {
   ProgramOp p = owner;
   return p.getKind();
@@ -136,6 +140,10 @@ CallContexts::CallContexts(ModuleOp module) {
       // nesting in the caller's (the global-function boundary — verified from a fresh
       // state); the constraint (inRcu) and the placement / ownership marks
       // stay. A static callee is verified on the caller's state.
+      // Keeping inRcu takes the strict side of the versions: a callee that might sleep
+      // called inside the section is rejected by 7.3.1 / 7.1.8, but by 6.12.111
+      // only under a lock or preemption-disabled section and by 6.6.157 only
+      // under a lock.
       if (it->second.getLinkage() == "global") {
         c.rcuHeld = false;
         c.rcuNestGuard = false;

@@ -19,6 +19,11 @@ add_library(MLIREBPFTransforms STATIC
   EBPFToBPFABI.cpp
   ScalarHelperLowering.cpp
   PrintSemanticFacts.cpp
+  CaptureEffects.cpp
+  CaptureDecisions.cpp
+  EffectSummary.cpp
+  PrintEffects.cpp
+  VerifyEffects.cpp
   WarnNonrootIndex.cpp
   WarnSharedRMW.cpp
   Pipeline.cpp)

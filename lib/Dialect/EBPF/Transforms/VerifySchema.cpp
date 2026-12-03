@@ -9,6 +9,7 @@
 #include "bpf-mlir/Dialect/EBPF/IR/EBPFDialect.h"
 #include "bpf-mlir/Dialect/EBPF/Transforms/CallContexts.h"
 #include "bpf-mlir/Dialect/BPFABI/KernelABI.h"
+#include "bpf-mlir/Support/ConnectRule.h"
 #include "bpf-mlir/Support/ProgramKinds.h"
 #include "bpf-mlir/Support/KeylessMaps.h"
 #include "bpf-mlir/Support/ScxContract.h"
@@ -341,6 +342,11 @@ struct EBPFVerifySchemaPass
         // Reject reservations that fail even in an empty ring: kernel requires
         // round_up(size+BPF_RINGBUF_HDR_SZ,8) <= max_entries-1. Load can succeed
         // while every reservation is absent. Header size comes from ABI.
+        // The bound is __bpf_ringbuf_reserve in kernel/bpf/ringbuf.c, the same
+        // in 7.1.8, 6.12.111 and 6.6.157: even an empty ring returns NULL when
+        // len exceeds the mask (ring size - 1). A 4096-byte ring takes 4080
+        // bytes at most; 4088 loads and is absent every time (root, all three).
+        // The 8 of round_up is the kernel's header alignment, not a UAPI value.
         {
           auto resTy0 =
               cast<MaybeReservationType>(reserve.getResult().getType());
@@ -935,6 +941,9 @@ struct EBPFVerifySchemaPass
             decl = &m;
         if (!decl || decl->kind != ::ebpf::MapKind::Arena)
           return; // checkMaps names the binding mismatch.
+        // The window is a range check only, never proof of allocation: a read
+        // of an unallocated page gives 0 and a write to it is discarded, and
+        // after a fault on 7.3.1 kernels the read is not guaranteed to be 0.
         auto segv = bpfabi::lookupMapFlag("segv_on_fault");
         if (segv && (decl->flags & static_cast<uint64_t>(*segv))) {
           auto allocation = ac->getParentOfType<ArenaAllocOp>();
@@ -1005,6 +1014,12 @@ struct EBPFVerifySchemaPass
         tc->setAttr("ebpf.tp_array_count", IntegerAttr::get(IntegerType::get(tc.getContext(), 64), f->arrayCount));
       });
       // fexit ctx.retval argument count/width must match schema nargs/ret.
+      // A wrong signature mostly fails silently: on 7.1.8, 6.12.111 and
+      // 6.6.157 too few arguments, or a wrong return width or sign, pass the
+      // verifier and read a wrong value (another argument slot, or -EFAULT
+      // zero-extended to a large positive number). Only too many arguments is
+      // rejected ("doesn't have N-th argument"). The retsig requirement row,
+      // matched against the target's FUNC_PROTO before load, guards the rest.
       prog.walk([&](CtxRetvalOp rv) {
         if (pdecl && pdecl->nargs < 0 && pdecl->hasRet) { // ret without nargs — no N to read after.
           bad = true;
@@ -1350,6 +1365,12 @@ struct EBPFVerifySchemaPass
           bad = true;
           prog.emitOpError() << "arch \"" << *prog.getArch() << "\" does not match the schema arch \"" << pdecl->arch << "\"";
         }
+        // kprobe arguments are read at fixed pt_regs offsets from the UAPI
+        // table, not through CO-RE. The params declared here become ctxfield
+        // and kprobearg requirement rows that the loader matches against the
+        // target's pt_regs BTF and the function's FUNC_PROTO; a mismatch or an
+        // Unknown stops the load, because otherwise load and attach succeed
+        // and the program silently reads another register.
         int maxN = mlir::bpfabi::kprobeArgCount(pdecl->arch);
         auto checkArg = [&](Operation *op, int64_t n, Type rt) {
           if (n > maxN) {
@@ -1404,6 +1425,12 @@ struct EBPFVerifySchemaPass
             read.emitOpError("address kprobe.arg must be declared ptr in the schema params");
           }
         });
+        // uprobe.arg reads the SysV x86_64 argument registers. At load the
+        // declared params are matched against the binary's DWARF only for a
+        // C / C++ compile unit: a Go function (ABIInternal) passes arguments
+        // in other registers, so a type match there would silently read the
+        // wrong register; such targets, and units without a known language,
+        // stop the load instead.
         prog.walk([&](UprobeArgOp ua) { checkArg(ua, ua.getN(), ua.getResult().getType()); });
         // ksyscall indices fit architecture ksyscallarg bounds and match schema
         // syscall-parameter widths; ptr requires i64.
@@ -1533,6 +1560,14 @@ struct EBPFVerifySchemaPass
                     bpfmlir::lookupProgramKind(cast<ContextType>(arg.getCtx().getType()).getKind())->sig == bpfmlir::SigFamily::OpsSig) && // Include struct_ops.
                    (want == got || want + "?" == got)) {
           // fentry always returns nullable kernel pointers; schema may declare S or S?.
+          // For the fentry kinds, on 7.1.8, 6.12.111 and 6.6.157 an argument is
+          // a plain pointer (among tracing attach types only raw_tp and iter
+          // arguments are trusted): a NULL read goes through PROBE_MEM and
+          // silently yields 0, and BTF does not say whether an argument may be
+          // NULL. There the forced kptr.check is kept by the verifier, which
+          // explores both arms. The lsm and struct_ops kinds share this branch,
+          // but their argument trust differs and this reasoning does not cover
+          // them.
         } else if (isa<KPtrType>(arg.getResult().getType()) && want == got + "?") {
           bad = true;
           arg.emitOpError() << "argument " << arg.getIndex() << " is declared nullable in the schema; read it as !ebpf.kptr_or_null<\""
@@ -1754,6 +1789,117 @@ struct EBPFVerifySchemaPass
       call.emitOpError() << "calls " << call.getCallee() << " in @" << (prog ? prog.getSymName() : StringRef("?"))
                          << ", which the compiler could not tie to a " << bpfmlir::kScxOpsType
                          << " member of the schema; scx_bpf_task_cgroup is only for a task argument at a current->scx.kf_tasks position";
+    });
+
+    getOperation().walk([&](EntryFilenameMatchOp match) {
+      auto program = match->getParentOfType<ProgramOp>();
+      const auto *decl = schema->program(program.getSymName());
+      const auto *filename = schema->kernelType("filename");
+      const auto *field = filename ? filename->field("name") : nullptr;
+      if (!decl || decl->args.size() != 3 || decl->args[1] != "filename?" ||
+          !field || !field->strPtr) {
+        bad = true;
+        match.emitOpError("requires nullable filename in schema slot 1 and filename.name as strptr");
+      }
+    });
+    getOperation().walk([&](ConnectIPv4DenyOp deny) {
+      auto program = deny->getParentOfType<ProgramOp>();
+      const auto *decl = program ? schema->program(program.getSymName()) : nullptr;
+      auto nullableOrNot = [](const std::string &got, StringRef want) {
+        return got == want || got == (want + "?").str();
+      };
+      if (!decl || decl->args.size() != 3 ||
+          !nullableOrNot(decl->args[0], "socket") ||
+          !nullableOrNot(decl->args[1], "sockaddr") || decl->args[2] != "i32") {
+        bad = true;
+        deny.emitOpError("requires exactly the socket_connect socket, sockaddr and i32 addrlen arguments in the schema");
+      }
+      auto integer = [&](StringRef type, StringRef name, unsigned bits) {
+        const auto *k = schema->kernelType(type);
+        const auto *f = k ? k->field(name) : nullptr;
+        return f && f->ptrTo.empty() && f->embedded.empty() && !f->arrayCount &&
+               !f->strPtr && !f->voidPtr && f->type.bits == bits;
+      };
+      const auto *socket = schema->kernelType("socket");
+      const auto *sk = socket ? socket->field("sk") : nullptr;
+      const auto *sockaddr = schema->kernelType("sockaddr");
+      const auto *data = sockaddr ? sockaddr->field("sa_data") : nullptr;
+      if (!integer("socket", "type", 16) || !sk || sk->ptrTo != "sock" ||
+          !integer("sock", "sk_protocol", 16) ||
+          !integer("sockaddr", "sa_family", 16) || !data ||
+          data->arrayCount < static_cast<uint64_t>(bpfmlir::connect::kAddrInSaData + 4) ||
+          data->type.bits != 8) {
+        bad = true;
+        deny.emitOpError("requires schema kernel types socket.type (16-bit), socket.sk (pointer to sock), "
+                         "sock.sk_protocol (16-bit), sockaddr.sa_family (16-bit) and sockaddr.sa_data "
+                         "(8-bit array of at least 6)");
+      }
+    });
+    getOperation().walk([&](FilePathMatchOp match) {
+      const auto *file = schema->kernelType("file");
+      const auto *field = file ? file->field("f_path") : nullptr;
+      if (!field || field->embedded != "path" || !schema->kernelType("path")) {
+        bad = true;
+        match.emitOpError("requires schema file.f_path as embedded struct path");
+      }
+    });
+    getOperation().walk([&](PreservePriorOp guard) {
+      auto program = guard->getParentOfType<ProgramOp>();
+      const auto *decl = program ? schema->program(program.getSymName()) : nullptr;
+      bool connect = program && program.getKind() == "lsm" &&
+                     program.getAttach().value_or("") == "socket_connect";
+      StringRef argument = program && program.getKind() == "lsm_s"
+                               ? "linux_binprm" : "file";
+      auto nullableOrNot = [](const std::string &got, StringRef want) {
+        return got == want || got == (want + "?").str();
+      };
+      if (connect) {
+        // socket_connect(struct socket *sock, struct sockaddr *address, int addrlen)
+        if (!decl || decl->args.size() != 3 ||
+            !nullableOrNot(decl->args[0], "socket") ||
+            !nullableOrNot(decl->args[1], "sockaddr") ||
+            decl->args[2] != "i32") {
+          bad = true;
+          guard.emitOpError("requires exactly the socket_connect socket, sockaddr and i32 addrlen arguments in the schema");
+        }
+      } else if (!decl || decl->args.size() != 1 ||
+                 !nullableOrNot(decl->args.front(), argument)) {
+        bad = true;
+        guard.emitOpError(argument == "file"
+                              ? "requires exactly the file_open file argument in the schema"
+                              : "requires exactly the bprm_check_security linux_binprm argument in the schema");
+      }
+      if (auto ring = guard.getDiagnosticRing()) {
+        const ::ebpf::Map *map = nullptr;
+        for (const auto &candidate : schema->maps())
+          if (candidate.symbol == *ring)
+            map = &candidate;
+        const ::ebpf::Record *record = nullptr;
+        if (map && map->kind == ::ebpf::MapKind::RingBuf &&
+            map->maxEntries >= 64 && map->record == "exec_diagnostic")
+          for (const auto &candidate : schema->records())
+            if (candidate.symbol == map->record)
+              record = &candidate;
+        constexpr StringLiteral names[] = {"pid_tgid", "mono_ns", "prior",
+                                           "resolver", "outcome", "reserved"};
+        constexpr unsigned offsets[] = {0, 8, 16, 20, 24, 28};
+        bool valid = record && record->size == 32 && record->minSize == 32 &&
+                     record->alignment == 8 && record->fields.size() == 6;
+        if (valid)
+          for (unsigned i = 0; i < 6; ++i) {
+            const auto &field = record->fields[i];
+            const auto *type = std::get_if<::ebpf::IntType>(&field.type.v);
+            unsigned width = i < 2 ? 8 : 4;
+            valid &= field.name == names[i] && field.offset == offsets[i] &&
+                     type && type->bits == width * 8 && type->alignment == width &&
+                     type->isSigned == (i == 2 || i == 3) &&
+                     type->endianness == ::ebpf::Endianness::Little;
+          }
+        if (!valid) {
+          bad = true;
+          guard.emitOpError("requires the fixed 32-byte exec_diagnostic ring schema");
+        }
+      }
     });
 
     // typed ksym VARs, kconfig and the guards (requirements_format.md

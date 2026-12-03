@@ -31,6 +31,8 @@ namespace {
 // Kernel depth counting can reset at global subprograms (7.1.8 verifier.c:5463),
 // unlike this conservative longest entry-inclusive chain. Limiting it to eight
 // does not guarantee acceptance: kernel verification owns final depth/stack checks.
+// The 512-byte stack total is not checked here at all: frame sizes are known
+// only after code generation.
 constexpr unsigned kMaxCallFrames = 8;
 
 struct EBPFVerifyCallGraphPass
@@ -90,6 +92,8 @@ struct EBPFVerifyCallGraphPass
       return signalPassFailure(); // Cycles make depth undefined.
 
     // For each program, compute reachability and the longest frame chain to each func.
+    // A call inside a loop counts once, not once per iteration: frames are not
+    // stacked across iterations.
     llvm::StringMap<unsigned> depth; // func -> longest frame chain ending there, including entry.
     llvm::StringMap<bool> reached;
     std::function<void(SubprogramOp, unsigned, CallOp)> visit =
@@ -183,6 +187,9 @@ struct EBPFVerifyCallGraphPass
     // previously visited in the same strategy category with both depth and
     // product at least as large. These
     // conservative compiler limits prove neither kernel limits nor workload.
+    // Counting through calls is what keeps the limits whole: checked only
+    // lexically, a loop in a callee would escape the depth and product bounds
+    // of the loop that calls it.
     llvm::StringMap<SmallVector<LoopBudget>> visited;
     std::function<void(Region &, LoopBudget, SmallVector<std::string> &)> scan;
     auto enterFunc = [&](SubprogramOp fn, LoopBudget budget, SmallVector<std::string> &path) {

@@ -5,6 +5,7 @@
 //===----------------------------------------------------------------------===//
 #include "bpf-mlir/Dialect/EBPF/IR/EBPFDialect.h"
 #include "bpf-mlir/Dialect/BPFABI/KernelABI.h"
+#include "bpf-mlir/Support/ConnectRule.h"
 #include "bpf-mlir/Support/DPathTargets.h"
 #include "bpf-mlir/Support/KernelFieldPath.h"
 #include "bpf-mlir/Support/KeylessMaps.h"
@@ -422,6 +423,80 @@ static LogicalResult verifySleepableFentryPlacement(Operation *op, StringRef tag
 }
 
 // Programs.
+// The effect table's vocabulary: atomic effects, class tags and access labels.
+namespace {
+struct EffectVocabulary {
+  llvm::StringSet<> effects, classes, access;
+  EffectVocabulary() {
+#define EBPF_EFFECT_CLASS(TAG) classes.insert(TAG);
+#define EBPF_EFFECT(NAME, TAGS) effects.insert(NAME);
+#define EBPF_EFFECT_ACCESS(LABEL) access.insert(LABEL);
+#include "bpf-mlir/Support/EffectTable.inc"
+  }
+};
+const EffectVocabulary &effectVocabulary() {
+  static const EffectVocabulary v;
+  return v;
+}
+} // namespace
+
+// The effect ceiling, the access ceiling and the expected decision
+// dependencies. Absent attributes are not checked here or by
+// ebpf-verify-effects; present ones must name the effect table's vocabulary,
+// without duplicates.
+static LogicalResult verifyEffectAttributes(ProgramOp prog) {
+  const EffectVocabulary &v = effectVocabulary();
+  auto checkList = [&](ArrayAttr list, StringRef keyword, llvm::function_ref<std::optional<std::string>(StringRef)> problem) -> LogicalResult {
+    if (!list)
+      return success();
+    llvm::StringSet<> seen;
+    for (Attribute a : list) {
+      StringRef n = cast<StringAttr>(a).getValue();
+      if (!seen.insert(n).second)
+        return prog.emitOpError() << "`" << keyword << "` lists \"" << n << "\" twice";
+      if (std::optional<std::string> p = problem(n))
+        return prog.emitOpError() << "`" << keyword << "` entry \"" << n << "\" " << *p;
+    }
+    return success();
+  };
+  // An unclassified field label: unclassified:<struct>.<field>.
+  auto unclassified = [](StringRef n) {
+    if (!n.consume_front("unclassified:"))
+      return false;
+    auto [s, f] = n.split('.');
+    return !s.empty() && !f.empty();
+  };
+  if (failed(checkList(prog.getEffectCeilingAttr(), "effects", [&](StringRef n) -> std::optional<std::string> {
+        if (v.effects.count(n) || v.classes.count(n))
+          return std::nullopt;
+        return std::string("is neither an effect nor a class tag of the effect table");
+      })))
+    return failure();
+  if (failed(checkList(prog.getAccessCeilingAttr(), "access", [&](StringRef n) -> std::optional<std::string> {
+        if (v.access.count(n) || unclassified(n))
+          return std::nullopt;
+        return std::string("is not an access label of the effect table (nor unclassified:<struct>.<field>)");
+      })))
+    return failure();
+  return checkList(prog.getDecidesOnAttr(), "decides_on", [&](StringRef n) -> std::optional<std::string> {
+    // <label>:<struct>.<field>, unclassified:<struct>.<field>, <label>, or <effect>:<operation>.
+    if (unclassified(n) || v.access.count(n))
+      return std::nullopt;
+    auto [head, detail] = n.split(':');
+    if (!n.contains(':') || detail.empty())
+      return std::string("is not <access label>, <access label>:<struct>.<field>, unclassified:<struct>.<field> or <effect>:<operation>");
+    if (v.access.count(head)) {
+      auto [s, f] = detail.split('.');
+      if (!s.empty() && !f.empty())
+        return std::nullopt;
+      return std::string("needs a <struct>.<field> after the access label");
+    }
+    if (v.effects.count(head))
+      return std::nullopt;
+    return ("names \"" + head + "\", which is neither an access label nor an effect of the effect table").str();
+  });
+}
+
 LogicalResult ProgramOp::verify() {
   // Reject unknown program kinds.
   const bpfmlir::ProgramKindInfo *info = bpfmlir::lookupProgramKind(getKind());
@@ -606,6 +681,8 @@ LogicalResult ProgramOp::verify() {
                            << term->getName();
   }
 
+  if (failed(verifyEffectAttributes(*this)))
+    return failure();
   if (getSleepable() && failed(verifySleepableFentryBody(*this)))
     return failure();
   return verifyReservationUses(getBody());
@@ -654,7 +731,9 @@ LogicalResult checkMapKind(Operation *op, MapType map) {
   if (map.getKind() == "cgroup_array")
     return op->emitOpError() << "a cgroup_array is only used by ebpf.task.under_cgroup / ebpf.skb.under_cgroup; userspace sets its cgroup fds";
   // Userspace populates devmap. Programs may only redirect_map, not perform
-  // lookup/update/delete/atomic_add.
+  // lookup/update/delete/atomic_add. A missing entry makes redirect_map return
+  // its fallback action; a userspace update that names an ifindex that does not
+  // exist fails with -EINVAL (not -ENODEV).
   if (map.getKind() == "devmap")
     return op->emitOpError() << "a devmap is only used by ebpf.redirect_map; its entries are set by userspace";
   // devmap_hash/cpumap/xskmap share the redirect-only compiler restriction,
@@ -753,6 +832,9 @@ LogicalResult checkRecordKey(Operation *op, MapType map, Value key) {
 
 // lpm_trie entries are userspace-populated and immutable within supported
 // programs, a compiler restriction beyond kernel capabilities.
+// The read-only rule for a lookup's borrow is enforced only on the direct
+// ref.check form of that borrow. Widening lpm_trie values to records, or any
+// other path that reaches the value, needs this tracking to be checked again.
 LogicalResult checkLpmReadOnly(Operation *op, MapType map) {
   if (map.getKind() == "lpm_trie")
     return op->emitOpError() << "a lpm_trie is read-only in programs (its entries are set by userspace — a compiler restriction; "
@@ -1643,6 +1725,13 @@ LogicalResult KsymPerCpuBrOp::verify() {
   return success();
 }
 
+// Whether a tracing pointer argument can be NULL is the kernel's knowledge, so
+// a nullable pointer is used only through this check. The verifier does not
+// always force one: the 6.6.157 verifier does not mark tp_btf pointer
+// arguments that may be NULL. For that reason the load-time precheck stops a
+// program that reads such an argument on a kernel that does not mark it
+// (arg_nullable), and that rule is kept strict, because relaxing it could let
+// a program run where the kernel would not catch a missing check.
 LogicalResult KPtrCheckOp::verify() {
   if (failed(verifyRegionResultWidths(*this)))
     return failure();
@@ -3010,6 +3099,13 @@ LogicalResult UserStrAtOp::verify() {
 
 // perf.output requires its supported context, i32/i32 perf_event_array and
 // a record.make value with every byte initialized.
+//
+// The status is the helper's raw value, and its errors mean different things:
+// -ENOENT is a CPU slot with no reader registered, and -ENOSPC is a full
+// per-CPU ring. A lost-record count from the kernel arrives only with the next
+// successful record on the same CPU, so a reader compares lost records and
+// -ENOSPC returns only after that flush. The map's max_entries is 0 in the
+// schema: the loader sets it to the number of possible CPUs.
 LogicalResult PerfOutputOp::verify() {
   if (!ownerKindAllows(*this, getCtx(), "perf.output"))
     return emitOpError() << "is only for " << bpfmlir::kindsAllowing("perf.output") << " programs";
@@ -3160,6 +3256,9 @@ LogicalResult StackKernelIdOp::verify() {
 }
 
 // User-stack IDs require matching program/context kinds and kernel_id map/skip rules.
+// The kernel unwinds a user stack by frame pointers only. For the tested
+// x86_64 fixture built without them, the stack ended after one frame, with no
+// error; other binaries may stop at a different, equally wrong depth.
 LogicalResult StackUserIdOp::verify() {
   if (!ownerKindAllows(*this, getCtx(), "stack.user_id")) // OPS selects support; retain the existing diagnostic kind order.
     return emitOpError() << "is only for uprobe, kprobe and fentry programs with their own context";
@@ -3182,6 +3281,11 @@ LogicalResult StackUserIdOp::verify() {
 // tail_call is a top-level program terminator with i32 slot/FD prog_array.
 // Fallback has one block ending in verdict/verdict.if. Failure invalidates
 // packet pointers; fallback reads must reload them from ctx.
+//
+// The helper returns nothing, so a program cannot tell why the call fell
+// through: an out-of-range index, the chain limit (33 calls) and an empty slot
+// all reach the fallback the same way. How the limit is counted differs between
+// kernels: the 6.6 JIT also counts attempts on an empty slot.
 LogicalResult TailCallOp::verify() {
   llvm::StringRef kind = (*this)->getParentOfType<ProgramOp>().getKind();
   if (!bpfmlir::kindAllows(kind, "tail_call"))
@@ -3234,6 +3338,10 @@ LogicalResult RedirectMapOp::verify() {
 }
 
 // Require matching enclosing-program and XDP context kinds.
+// The helper invalidates every packet pointer whether it succeeds or fails, so
+// a window opened before it cannot be used after it. The stage-2 exit check
+// (VerifyStructured) rejects such a use; a later read uses a new packet.check
+// or packet.load.
 LogicalResult XdpAdjustHeadOp::verify() {
   auto prog = (*this)->getParentOfType<ProgramOp>();
   if (!prog || !bpfmlir::kindAllows(prog.getKind(), "xdp.adjust") || cast<ContextType>(getCtx().getType()).getKind() != prog.getKind())
@@ -3300,6 +3408,10 @@ LogicalResult L3CsumReplaceOp::verify() {
   return verifyTcMutation(*this, getCtx());
 }
 
+// The program returns bpf_redirect's value as is. That value is the action the
+// program asked for, not proof of delivery: an ifindex that does not exist in
+// the program's network namespace still yields REDIRECT, and the packet is not
+// delivered.
 LogicalResult RedirectOp::verify() {
   llvm::StringRef kind = (*this)->getParentOfType<ProgramOp>().getKind();
   if (programAttachOf(*this).starts_with("netkit_"))
@@ -4105,6 +4217,10 @@ LogicalResult RingbufStoreFieldOp::verify() {
 }
 
 // Require a record reservation here; VerifyRecords checks the byte-array field shape.
+// The destination is only a checked ring reservation, not general memory: the
+// dialect has no generic op for a helper that writes memory. The status is the
+// helper's raw value, so the event's other bytes are set first (record.make,
+// then store_record) and the status is stored in its own field.
 LogicalResult TaskCommOp::verify() {
   auto res = cast<ReservationType>(getReservation().getType());
   if (!isa<RecordType>(res.getRecordType()))
@@ -4160,6 +4276,119 @@ LogicalResult KernelDPathOp::verify() {
   auto arg = src.getDefiningOp<CtxArgOp>();
   if (!arg || arg.getIndex() != 0 || arg.getCtx() != prog.getBody().front().getArgument(0))
     return emitOpError("path must come from the same entry context's argument0 through kptr.check");
+  return success();
+}
+
+LogicalResult EntryFilenameMatchOp::verify() {
+  auto prog = (*this)->getParentOfType<ProgramOp>();
+  if (!prog || prog.getKind() != "fentry" || prog.getSleepable() ||
+      prog.getAttach().value_or("") != "do_file_open" ||
+      getCtx() != prog.getBody().front().getArgument(0))
+    return emitOpError("requires its own non-sleepable fentry/do_file_open entry context");
+  StringRef literal = getLiteral();
+  if (!literal.starts_with("/") || literal.size() > 62 || literal.contains('\0') ||
+      (literal.size() > 1 && literal.ends_with("/")))
+    return emitOpError("requires an absolute component prefix of at most 62 non-NUL bytes");
+  return success();
+}
+
+static Value checkedPathPointerSource(Value value) {
+  if (auto present = value.getDefiningOp<AssumePresentOp>())
+    return present.getValue();
+  if (auto blockArg = dyn_cast<BlockArgument>(value))
+    if (auto check = dyn_cast_or_null<KPtrCheckOp>(
+            blockArg.getOwner()->getParentOp());
+        check && blockArg.getOwner() == &check.getPresentRegion().front())
+      return check.getPtr();
+  return {};
+}
+
+LogicalResult ConnectIPv4DenyOp::verify() {
+  auto prog = (*this)->getParentOfType<ProgramOp>();
+  if (!prog || prog.getKind() != "lsm" ||
+      prog.getAttach().value_or("") != "socket_connect" ||
+      getCtx() != prog.getBody().front().getArgument(0))
+    return emitOpError("requires the context of its own lsm/socket_connect entry");
+  for (Operation *p = (*this)->getParentOp(); p && p != prog.getOperation();
+       p = p->getParentOp())
+    if (isa<LoopOp>(p))
+      return emitOpError("is not allowed in a loop body or callback");
+  if (!bpfmlir::connect::parseIPv4Prefix(getPrefix()))
+    return emitOpError("requires a prefix a.b.c.d/n with 0 <= n <= 32 and no host bits set, got \"")
+           << getPrefix() << "\"";
+  if (getAddresses() && *getAddresses() != bpfmlir::connect::kCoverageIPv4Mapped &&
+      *getAddresses() != bpfmlir::connect::kCoverageIPv4MappedIPv6)
+    return emitOpError("addresses must be \"ipv4+mapped\" or \"ipv4+mapped+ipv6\" (omit it for IPv4 only), got \"")
+           << *getAddresses() << "\"";
+  if (coversNativeIPv6() != getPrefix6().has_value())
+    return emitOpError("allow6 is required with addresses \"ipv4+mapped+ipv6\" and refused otherwise");
+  if (getPrefix6() && !bpfmlir::connect::parseIPv6Prefix(*getPrefix6()))
+    return emitOpError("requires allow6 in canonical RFC 5952 text with 0 <= n <= 128 and no host bits set, got \"")
+           << *getPrefix6() << "\"";
+  return success();
+}
+
+LogicalResult FilePathMatchOp::verify() {
+  auto prog = (*this)->getParentOfType<ProgramOp>();
+  bool exec = prog && prog.getKind() == "lsm_s" &&
+              prog.getAttach().value_or("") == "bprm_check_security";
+  if (!prog || (!exec && (prog.getKind() != "lsm" ||
+                         prog.getAttach().value_or("") != "file_open")) ||
+      getFile().getType().getStructName() != "file")
+    return emitOpError("requires lsm/file_open and a checked file pointer, or sleepable bprm_check_security");
+  if (getOutcome() && !exec)
+    return emitOpError("classify requires sleepable bprm_check_security");
+  StringRef literal = getLiteral();
+  if (!literal.starts_with("/") || literal.size() > 63 || literal.contains('\0'))
+    return emitOpError("requires an absolute NUL-free literal of at most 63 bytes");
+  Value source = checkedPathPointerSource(getFile());
+  if (exec) {
+    auto field = source ? source.getDefiningOp<KFieldPtrOp>() : KFieldPtrOp{};
+    if (!field || field.getField() != "file" ||
+        field.getBaseStructName() != "linux_binprm")
+      return emitOpError("requires a checked linux_binprm.file pointer");
+    source = checkedPathPointerSource(field.getPtr());
+  }
+  auto arg = source ? source.getDefiningOp<CtxArgOp>() : CtxArgOp{};
+  if (!arg || arg.getIndex() != 0 ||
+      arg.getCtx() != prog.getBody().front().getArgument(0))
+    return emitOpError(exec ? "linux_binprm must come from checked argument zero of this entry"
+                            : "file must come from checked argument zero of this entry");
+  return success();
+}
+
+LogicalResult PreservePriorOp::verify() {
+  auto prog = (*this)->getParentOfType<ProgramOp>();
+  bool fileOpen = prog && prog.getKind() == "lsm" &&
+                  prog.getAttach().value_or("") == "file_open";
+  bool exec = prog && prog.getKind() == "lsm_s" &&
+              prog.getAttach().value_or("") == "bprm_check_security";
+  bool connect = prog && prog.getKind() == "lsm" &&
+                 prog.getAttach().value_or("") == "socket_connect";
+  if ((!fileOpen && !exec && !connect) ||
+      &prog.getBody().front().front() != getOperation() ||
+      getCtx() != prog.getBody().front().getArgument(0))
+    return emitOpError(exec       ? "requires first position in its own sleepable bprm_check_security entry"
+                       : connect  ? "requires first position in its own lsm/socket_connect entry"
+                       : fileOpen ? "requires first position in its own lsm/file_open entry"
+                                  : "requires first position in its own lsm/file_open, lsm/socket_connect or "
+                                    "sleepable bprm_check_security entry");
+  if (getDiagnosticRing() && (!exec || getDiagnosticRing()->empty()))
+    return emitOpError("diagnostic_ring requires a named ring on the sleepable exec hook");
+  if (!prog->hasAttr("effect_ceiling") && !prog->hasAttr("access_ceiling") &&
+      !prog->hasAttr("decides_on"))
+    return emitOpError("requires the checked decision pipeline");
+  return success();
+}
+
+LogicalResult TaskCommMatchOp::verify() {
+  auto prog = (*this)->getParentOfType<ProgramOp>();
+  if (!prog || prog.getKind() != "lsm" ||
+      prog.getAttach().value_or("") != "file_open")
+    return emitOpError("requires lsm/file_open");
+  StringRef literal = getLiteral();
+  if (literal.empty() || literal.size() > 15 || literal.contains('\0'))
+    return emitOpError("requires a NUL-free literal of 1 to 15 bytes");
   return success();
 }
 
@@ -4470,6 +4699,10 @@ static FailureOr<MapLookupOp> checkTimerOp(Operation *op, Value ref) {
   return lk;
 }
 
+// The timer ops return the helpers' raw status. A second init of the same
+// timer returns -EBUSY, and a program that ignores that and calls set_callback
+// and start again restarts a running timer. So the program, not the compiler,
+// must start the timer only when init returned 0.
 LogicalResult TimerInitOp::verify() {
   FailureOr<MapLookupOp> lk = checkTimerOp(*this, getRef());
   if (failed(lk))
@@ -4698,6 +4931,13 @@ LogicalResult UserReadOp::verify() {
   return success();
 }
 
+// The status is probe_read_user_str's raw value: the length with the NUL for a
+// non-empty string, the field's element count when the string was cut, or a
+// negative errno. An empty string returns 1 on 7.1.8 but 0 on 6.12 and 6.6, so
+// a portable empty test is "status >= 0 and field[0] == 0" (a test such as
+// "status <= 1" also matches a failure). On success the helper writes nothing
+// after the NUL, so the reservation's bytes are set first by record.make and
+// store_record.
 LogicalResult UserReadStrOp::verify() {
   auto prog = (*this)->getParentOfType<ProgramOp>();
   if (!prog || !bpfmlir::kindAllows(prog.getKind(), "user.read_str"))

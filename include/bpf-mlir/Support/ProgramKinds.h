@@ -1,6 +1,10 @@
 // Header-only queries shared by schema, op verification and ABI lowering.
 // ProgramKinds.def owns kind properties; ProgramAttaches.def owns sections,
 // attach types, requirements and verdicts. Per-op restrictions stay in verifiers.
+// A new kind needs a row in each table, and a new attach is one row in
+// ProgramAttaches.def. Code under lib/ must not spell a kind name as a literal:
+// it asks these queries instead (the one exception is redirect_map's fallback
+// verdict).
 #ifndef BPF_MLIR_SUPPORT_PROGRAMKINDS_H
 #define BPF_MLIR_SUPPORT_PROGRAMKINDS_H
 

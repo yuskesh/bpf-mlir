@@ -28,7 +28,9 @@ namespace {
 
 // Check @records for a btfType member (bpf_timer/bpf_spin_lock). Missing scope
 // or declaration is indeterminate (nullopt), never false: callers must reject
-// rather than bypass profile restrictions.
+// rather than bypass profile restrictions. The regular ebpf-compile pipeline
+// builds the BTF type declarations first, so this arises only when the pass
+// runs on its own (ebpf-opt).
 std::optional<bool> recordHasMember(btf::ScopeOp records, RecordType rt, StringRef btfType) {
   if (!records)
     return std::nullopt;
@@ -101,6 +103,14 @@ struct EBPFVerifyTargetLegalityPass
       if (sc.getSymName() == "records")
         records = sc;
     // Timer/spin_lock policies share compiler support and target-profile axes.
+    // The facts behind the shipped profiles (root loads, no timer or spin
+    // operation in the program): a kprobe-type program that uses a map whose
+    // value holds a bpf_timer is rejected by 6.12.111 and 6.6.157 ("tracing
+    // progs cannot use bpf_timer yet") and accepted by 7.1.8; one that uses a
+    // bpf_spin_lock map is rejected by all three, 7.1.8 included; XDP and
+    // TRACING (fentry) programs are accepted. The rejection is per used map,
+    // not per operation. This pass never compares kernel versions: those facts
+    // reach it only as profile rows.
     struct Feature {
       StringRef fact, btfType, holds, opWord, compilerWhy;
       LegalityAnswer (*legality)(StringRef, const TargetProfile *);
@@ -140,11 +150,19 @@ struct EBPFVerifyTargetLegalityPass
                          << ptype << " programs (fact " << f.fact << " " << ptype << " rejected, evidence " << a.targetEvidence << ")";
         bad = unsupported = true;
       }
+      // Without a profile the map-use policy is left to load time: the load
+      // gate derives the map field use from the ELF itself (the requirements
+      // section has no row for it), and the verifier rejects loudly.
       if (unsupported || !pp)
         continue;
       // Enforce rejected profile facts on actually used timer/spin_lock maps,
       // even without their operations. Mere maps[] binding is not a use; inspect
       // block-argument uses in program bodies and transitive ebpf.call callees.
+      // This follows the kernel: check_map_prog_compatibility sees only maps
+      // the instructions reference. On 7.1.8, 6.12.111 and 6.6.157 (root) a
+      // bound but unreferenced timer or lock map loads, and on 6.12.111 and
+      // 6.6.157 a timer map used only in a called static subprogram is
+      // rejected like a use in the program body.
       for (const Feature &f : features) {
         std::string ev;
         if (pp->fact(f.fact, ptype, &ev) != FactValue::Rejected)

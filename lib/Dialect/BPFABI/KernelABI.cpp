@@ -226,6 +226,11 @@ constexpr KindABI kRedirFlags[] = {
 };
 
 // x86_64 pt_regs fields for kprobe arguments.
+// The kernel source has no table from argument number to register: the rows come from the
+// x86_64 branch of the UAPI ptrace header and the libbpf tracing header's two name branches (the
+// UAPI name and the kernel's BTF name are separate columns, e.g. rsi and si). Equal offsets on
+// 7.1.8, 6.12.111 and 6.6.157 were an observation, not a guarantee, so the loader still compares
+// each row with the target's pt_regs BTF before load.
 constexpr KprobeArgABI kKprobeArgs[] = {
 #define BPFABI_KPROBE_ARG(arch, n, uapi, kernel, offset, bytes) {arch, n, uapi, kernel, offset, bytes},
 #include "KernelABITable.inc"

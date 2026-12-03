@@ -7,6 +7,12 @@
 
 namespace mlir::ebpf {
 struct LoopBudget {
+  // Nesting depth is at most 2. The product of the counts along one nested
+  // path is at most 64, or 4096 when the path holds a bounded back-edge loop
+  // and no helper callback. A count of 0 is treated as 1, so an empty outer
+  // loop cannot hide an out-of-range inner count. Sibling loops are not
+  // multiplied. These are conservative compiler limits, not a statement about
+  // whether the kernel verifier accepts the program or what it costs.
   static constexpr int64_t maxDepth = 2;
   static constexpr int64_t legacyLimit = 64;
   static constexpr int64_t boundedLimit = 4096;
